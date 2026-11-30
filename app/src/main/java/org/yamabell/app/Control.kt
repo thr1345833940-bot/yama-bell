@@ -113,13 +113,12 @@ object Control {
 
     fun updateRoute() {
         val devices = if (Build.VERSION.SDK_INT >= 33) {
-            audioManager.getAudioDevicesForAttributes(bellAttributes)
-        } else {
-            audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList()
-        }
+            runCatching { audioManager.getAudioDevicesForAttributes(bellAttributes) }.getOrNull()
+        } else null
+        val outputs = devices ?: audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList()
         val route = when {
-            devices.any { it.type in headphones } -> SoundRoute.HEADPHONES
-            devices.any { it.type in external } -> SoundRoute.EXTERNAL
+            outputs.any { it.type in headphones } -> SoundRoute.HEADPHONES
+            outputs.any { it.type in external } -> SoundRoute.EXTERNAL
             else -> SoundRoute.DEVICE
         }
         mutable.value = state.copy(route = route, muted = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) == 0)

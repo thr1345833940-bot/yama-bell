@@ -1,0 +1,38 @@
+name: Publish Android preview
+on:
+  push:
+    tags: ['v*-alpha*']
+permissions:
+  contents: read
+concurrency:
+  group: android-preview-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - run: tools/setup-android-ci.sh
+      - name: Verify and package the standalone preview
+        run: |
+          grep -Fq "versionName = \"${GITHUB_REF_NAME#v}\"" app/build.gradle.kts
+          ./gradlew :core:check :app:lintDebug :app:assembleDebug
+          mkdir release
+          cp app/build/outputs/apk/debug/app-debug.apk "release/YamaBell-${GITHUB_REF_NAME#v}-preview.apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs release/*.apk
+          cd release
+          sha256sum *.apk > SHA256SUMS
+      - name: Publish preview assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --notes-from-tag release/*

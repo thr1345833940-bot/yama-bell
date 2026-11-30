@@ -19,10 +19,8 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.13'
-      - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
-      - run: gradle :core:check :app:assembleDebug :app:lintDebug
+      - run: tools/setup-android-ci.sh
+      - run: ./gradlew :core:check :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
       - uses: actions/upload-artifact@v7
         with:
           name: yama-bell-debug

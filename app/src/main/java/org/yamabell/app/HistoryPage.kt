@@ -86,7 +86,7 @@ internal fun HistoryPage(store: BearStore) {
     }
     LaunchedEffect(area, position, radius, window, language, revision) {
         try {
-            result = store.query(area, position, radius, window, language)
+            result = store.query(area.takeIf { position == null }, position, radius, window, language)
             readError = false
         } catch (e: Exception) {
             if (e is CancellationException) throw e
