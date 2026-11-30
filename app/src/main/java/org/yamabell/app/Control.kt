@@ -21,7 +21,7 @@ import org.yamabell.core.Mode
 import org.yamabell.core.RunState
 import org.yamabell.core.TimerStyle
 
-enum class Tone(val raw: Int, @StringRes val title: Int) {
+enum class Tone(val raw: Int, @param:StringRes val title: Int) {
     BRASS(R.raw.brass, R.string.brass),
     COW(R.raw.cow, R.string.cow),
     BRIGHT(R.raw.bright, R.string.bright),
@@ -52,7 +52,7 @@ data class BellState(
     val settings: BellSettings = BellSettings(),
     val route: SoundRoute = SoundRoute.DEVICE,
     val muted: Boolean = false,
-    @StringRes val error: Int? = null,
+    @param:StringRes val error: Int? = null,
     val restingUntil: Long = 0,
 )
 

@@ -1,5 +1,6 @@
 package org.yamabell.app
 
+import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.Intent
 import android.os.Build
@@ -37,11 +38,17 @@ class BellTile : TileService() {
                     startActivityAndCollapse(PendingIntent.getActivity(this, 23, intent,
                         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
                 } else {
-                    @Suppress("DEPRECATION")
-                    startActivityAndCollapse(intent)
+                    launchOnLegacyAndroid(intent)
                 }
             }
         }
+    }
+
+    @SuppressLint("StartActivityAndCollapseDeprecated")
+    @Suppress("DEPRECATION")
+    private fun launchOnLegacyAndroid(intent: Intent) {
+        // The PendingIntent overload was introduced in Android 14.
+        if (Build.VERSION.SDK_INT < 34) startActivityAndCollapse(intent)
     }
 
     companion object { const val EXTRA_TILE_START = "start_from_tile" }

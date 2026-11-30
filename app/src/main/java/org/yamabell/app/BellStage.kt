@@ -75,17 +75,17 @@ internal fun BellStage(tone: Tone, onPreview: () -> Unit) {
                             moveTo(50f, 44f)
                             cubicTo(26f, 51f, 27f, 82f, 22f, 111f)
                             cubicTo(18f, 132f, 9f, 137f, 9f, 150f)
-                            quadraticBezierTo(60f, 169f, 111f, 150f)
+                            quadraticTo(60f, 169f, 111f, 150f)
                             cubicTo(111f, 137f, 101f, 132f, 97f, 111f)
                             cubicTo(91f, 82f, 94f, 51f, 69f, 44f)
-                            quadraticBezierTo(60f, 39f, 50f, 44f)
+                            quadraticTo(60f, 39f, 50f, 44f)
                             close()
                         }
                         drawPath(body, Brush.horizontalGradient(metal, 11f, 109f))
                         drawPath(body, Color(0x90F5D596), style = Stroke(1.2f))
                         val curve = Path().apply {
                             moveTo(16f, 142f)
-                            quadraticBezierTo(60f, 157f, 104f, 142f)
+                            quadraticTo(60f, 157f, 104f, 142f)
                         }
                         drawPath(curve, Color(0xAAEAC978), style = Stroke(2.5f))
                         drawOval(Brush.verticalGradient(listOf(Color(0xFF694C2B), Color(0xFF2E2C20)), 145f, 169f),

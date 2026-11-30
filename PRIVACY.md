@@ -1,2 +1,7 @@
-# Privacy
-Current prototype uses no internet, location, tracking or accounts. Preferences remain on device. Future optional public database download and coarse-location query must not transmit coordinates. No privacy policy claim about unimplemented functionality.
+# 隐私
+
+核心发声使用设备传感器和内置音频，可离线运行。铃声设置和小部件配置保存在 App 的私有目录。
+
+仅在主动使用「用大致位置查询」时请求大致位置权限。查询在设备上执行，App 本地保留上次成功取得的位置和时间，供用户选择重用。清除 App 数据会删除这份位置以及缓存、设置。
+
+联网用于用户主动检查公开数据包更新和打开官方来源链接。更新请求使用公开的 GitHub 发布地址。定位查询独立于这些请求。App 提供本地功能，用户可直接打开和使用。

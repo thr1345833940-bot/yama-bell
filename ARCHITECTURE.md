@@ -1,4 +1,9 @@
-# Architecture
-Kotlin core contains state transitions, clapper model, timer jitter and note sequence. Android adapter owns sensor events and one foreground audio service. Widget, tile, activity and notification issue commands into the shared control path. Preferences store configuration and an interrupted-session marker; process death does not auto-resume. SoundPool permits overlapping short samples. Media playback FGS is user initiated; partial wake lock held only during active operation. Real-device power and Android 17 audio policy need verification. Avoid claiming sound is audible merely because playback was requested.
+# 工程架构
 
-Native Views/RemoteViews prototype is an explicit interim choice instead of Compose/Glance. Single widget layout, no individual presets. Core model uses linear acceleration or low-pass gravity subtraction; no gyroscope integration yet. Database module absent at checkpoint. No location access or network in current manifest.
+`core` 为纯 Kotlin。运算包括三轴位移、弹性回弹、衰减与输出冷却，定时统计和旋律生成也在此模块。Android 适配层输入线性加速度或减去重力的加速度，陀螺仪用于近似模拟摇动的力臂。音高、音色和乐句由各自的模块表示。
+
+`Control` 提供进程内运行状态与持久配置。主界面、小部件、磁贴和通知发送同一组命令。用户启动后由 `BellService` 负责传感器、定时任务、SoundPool 和 `mediaPlayback` 前台服务。手动暂停停止实际发声和传感器任务，同时保存暂停状态。恢复由用户触发。五分钟休息保留临时会话。停止清理资源，进程重建时识别中断状态。
+
+Compose Material 3 用于 App 屏幕。小部件通过 RemoteViews 根据可用尺寸选择控制布局，保存每个小部件的音色列表。控件只随配置和状态事件刷新，休息倒计时用系统 Chronometer。
+
+`BearStore` 读取独立数据仓库的 SQLite v1 全包。它先校验数据大小、哈希和 SQLite 元数据，再用不可变文件与原子指针发布已下载资产。App 以只读连接查询。更新、区域筛选、位置计算都独立于铃声服务。首版内置 `japan-bear-data v0.1.0`。

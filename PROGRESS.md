@@ -1,5 +1,15 @@
-# Checkpoint 2026-11-30
-- Local Git only. No existing remote repositories accessed or modified. GitHub connector not connected; no SDK, Gradle, emulator or outbound DNS in this runtime.
-- Pure Kotlin model tested with synthetic inputs; Android source uncompiled. Original five WAVs generated. Native app, one widget, tile, foreground service, notification source drafted. Motion-driven original melody only. Not a device-tested product.
-- Next: create two new repositories under explicitly authorized account; push both independently; execute CI, correct build/lint issues; then device-test foreground service on API 29/34/36/37, widget, pause/stop and audio routes. Reconcile UI state, theme, widget sizes and replace prototype Views with Compose if advantageous. Do not claim reliable background audio until tested. No automated boot restart. Implement import, richer melody modes, presets, rest and data integration after build baseline.
-- Database contract v1: independent JSON/SQLite; see sibling project. No data embedded in app yet. No GPS permissions added.
+# 开发进度
+
+当前里程碑为 `0.1.0-alpha01`。
+
+| 模块 | 状态 |
+| --- | --- |
+| Android 工程 | Kotlin、Compose、Gradle Wrapper 与 GitHub Actions |
+| 核心发声 | 感应、定时、三种旋律方式、五种原创音色、手动试听 |
+| 快捷控制 | 三档适配小部件、独立音色列表、快捷磁贴、通知 |
+| 服务 | 用户启动、启停与暂停恢复、运行中切换、五分钟休息 |
+| 离线数据 | 已接入数据仓库 v0.1.0 全包，支持地区查询、大致位置查询和手动更新校验 |
+| 国际化 | 日语、简体中文、英语，支持手动切换与跟随系统 |
+| 签名 | 独立预览包。正式签名接口保留，待确定长期密钥保管 |
+
+下一轮优先处理真机功耗和锁屏运行验证，随后接入自定义音频、预设及更完整的报告与警报显示。核心功能与待验证项目见 [TEST_REPORT.md](TEST_REPORT.md)。

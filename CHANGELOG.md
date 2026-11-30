@@ -1,2 +1,9 @@
-# 0.1.0-alpha01 (source checkpoint)
-Initial core, original WAV generation, Android draft, widget/tile and CI configuration. Not released.
+# 版本记录
+
+## 0.1.0-alpha01
+
+- 原生 Compose 界面、三种语言和深浅色。
+- 运动和定时铃声，固定、运动驱动和程序化旋律，五种原创音色。
+- 共享前台服务、通知、快速设置磁贴和自适应桌面小部件。
+- 内置官方来源样本数据库，支持离线地区查询和主动检查数据更新。
+- 发布独立的可安装预览 APK。

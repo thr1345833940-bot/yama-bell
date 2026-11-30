@@ -1,2 +1,7 @@
-# Known issues
-Uncompiled Android source. No real-device verification. No Compose, full widgets, locale override, import, full melodies, output detection, power tuning, data integration or public release. The service is a prototype: paused foreground-service behavior, tile start, state synchronization, audio focus/routing, Android 17 compatibility and wake-lock behavior must be validated. UI is preliminary. Do not use as sole bear-safety measure.
+# 当前限制
+
+- 设备厂商的后台管理、真实扬声器传播、数小时功耗和蓝牙线路切换需真机验证。
+- 冷启动的快捷磁贴通过可见的控制页面启动会话。
+- 熊报告是样本覆盖，App 展示覆盖、出处和日期。官方警报的真实来源接入等待数据仓库扩充。
+- 预览版支持五分钟休息。静止自动暂停、自定义音频导入、自定义场景预设以及更详细的年度与月份统计列为后续开发。
+- 预览由调试证书签名。正式签名说明见 [SIGNING.md](SIGNING.md)。
