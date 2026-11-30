@@ -1,0 +1,4 @@
+# Architecture
+Kotlin core contains state transitions, clapper model, timer jitter and note sequence. Android adapter owns sensor events and one foreground audio service. Widget, tile, activity and notification issue commands into the shared control path. Preferences store configuration and an interrupted-session marker; process death does not auto-resume. SoundPool permits overlapping short samples. Media playback FGS is user initiated; partial wake lock held only during active operation. Real-device power and Android 17 audio policy need verification. Avoid claiming sound is audible merely because playback was requested.
+
+Native Views/RemoteViews prototype is an explicit interim choice instead of Compose/Glance. Single widget layout, no individual presets. Core model uses linear acceleration or low-pass gravity subtraction; no gyroscope integration yet. Database module absent at checkpoint. No location access or network in current manifest.

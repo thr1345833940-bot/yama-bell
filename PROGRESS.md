@@ -1,0 +1,5 @@
+# Checkpoint 2026-11-30
+- Local Git only. No existing remote repositories accessed or modified. GitHub connector not connected; no SDK, Gradle, emulator or outbound DNS in this runtime.
+- Pure Kotlin model tested with synthetic inputs; Android source uncompiled. Original five WAVs generated. Native app, one widget, tile, foreground service, notification source drafted. Motion-driven original melody only. Not a device-tested product.
+- Next: create two new repositories under explicitly authorized account; push both independently; execute CI, correct build/lint issues; then device-test foreground service on API 29/34/36/37, widget, pause/stop and audio routes. Reconcile UI state, theme, widget sizes and replace prototype Views with Compose if advantageous. Do not claim reliable background audio until tested. No automated boot restart. Implement import, richer melody modes, presets, rest and data integration after build baseline.
+- Database contract v1: independent JSON/SQLite; see sibling project. No data embedded in app yet. No GPS permissions added.

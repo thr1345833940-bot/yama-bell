@@ -1,0 +1,35 @@
+<resources>
+<string name="app_name">YamaBell</string>
+<string name="start">Start</string>
+<string name="pause">Pause</string>
+<string name="resume">Resume</string>
+<string name="stop">Stop</string>
+<string name="mode">Mode</string>
+<string name="tone">Sound</string>
+<string name="motion">Motion</string>
+<string name="timer">Interval</string>
+<string name="melody">Melody</string>
+<string name="running">Running</string>
+<string name="paused">Paused</string>
+<string name="stopped">Stopped</string>
+<string name="interrupted">Interrupted</string>
+<string name="brass">Brass</string>
+<string name="cow">Cowbell</string>
+<string name="bright">Mountain bell</string>
+<string name="chime">Chime</string>
+<string name="retro">Retro</string>
+<string name="volume">Bell volume</string>
+<string name="sensitivity">Sensitivity</string>
+<string name="interval">Interval (seconds)</string>
+<string name="preview">Tap to preview</string>
+<string name="low">Low</string>
+<string name="medium">Medium</string>
+<string name="high">High</string>
+<string name="no_sensor">Motion sensor unavailable</string>
+<string name="failed">Audio service could not start</string>
+<string name="channel">Bell playback</string>
+<string name="notice">Supplementary tool only. Sound may be muffled; no guarantee against bear encounters.</string>
+<string name="data_pending">Bear activity data: integration pending</string>
+<string name="jitter">Random interval variation</string>
+<string name="headphones">Media output may be headphones or Bluetooth. Check the actual speaker.</string>
+</resources>

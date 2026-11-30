@@ -1,0 +1,2 @@
+# Known issues
+Uncompiled Android source. No real-device verification. No Compose, full widgets, locale override, import, full melodies, output detection, power tuning, data integration or public release. The service is a prototype: paused foreground-service behavior, tile start, state synchronization, audio focus/routing, Android 17 compatibility and wake-lock behavior must be validated. UI is preliminary. Do not use as sole bear-safety measure.

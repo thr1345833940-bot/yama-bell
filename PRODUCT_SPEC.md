@@ -1,0 +1,2 @@
+# Product scope
+Original 32-section task in the conversation is authoritative. Core offline sound and reliable foreground operation first; genuine widget controls second; quality sounds third; then complete motion, melody, custom audio and nearby bear data. Separate data repo with public schema, coverage and provenance. No ads, accounts, maps or trackers. See PROGRESS for remaining tasks; this abbreviated document is not a replacement for original full specification.

@@ -1,0 +1,35 @@
+<resources>
+<string name="app_name">山铃</string>
+<string name="start">启动</string>
+<string name="pause">暂停</string>
+<string name="resume">恢复</string>
+<string name="stop">停止</string>
+<string name="mode">模式</string>
+<string name="tone">音色</string>
+<string name="motion">运动感应</string>
+<string name="timer">定时</string>
+<string name="melody">旋律</string>
+<string name="running">运行中</string>
+<string name="paused">已暂停</string>
+<string name="stopped">已停止</string>
+<string name="interrupted">异常中断</string>
+<string name="brass">黄铜铃</string>
+<string name="cow">牛铃</string>
+<string name="bright">山岳铃</string>
+<string name="chime">风铃</string>
+<string name="retro">复古</string>
+<string name="volume">铃声音量</string>
+<string name="sensitivity">灵敏度</string>
+<string name="interval">间隔（秒）</string>
+<string name="preview">点击试听</string>
+<string name="low">低</string>
+<string name="medium">中</string>
+<string name="high">高</string>
+<string name="no_sensor">运动传感器不可用</string>
+<string name="failed">发声服务启动失败</string>
+<string name="channel">铃声播放</string>
+<string name="notice">仅为辅助工具，声音可能受遮挡，不能保证避免遇熊。</string>
+<string name="data_pending">熊活动数据：尚未集成</string>
+<string name="jitter">随机间隔变化</string>
+<string name="headphones">媒体声音可能输出至耳机或蓝牙，请确认实际发声设备。</string>
+</resources>

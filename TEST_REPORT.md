@@ -1,0 +1,2 @@
+# Tests
+Executed pure Kotlin JVM smoke tests: state transition, stationary, 10-second synthetic walking (36 hits), micro-vibration suppression, interval bounds and melody reset: PASS. This does not establish sensor calibration, audio quality, power consumption or background reliability. Android build, lint, instrumented and physical-device tests: NOT RUN (SDK/Gradle/device unavailable). CI pending.

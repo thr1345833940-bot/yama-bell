@@ -1,0 +1,35 @@
+<resources>
+<string name="app_name">山鈴</string>
+<string name="start">開始</string>
+<string name="pause">一時停止</string>
+<string name="resume">再開</string>
+<string name="stop">停止</string>
+<string name="mode">モード</string>
+<string name="tone">音色</string>
+<string name="motion">振動感知</string>
+<string name="timer">定期再生</string>
+<string name="melody">メロディ</string>
+<string name="running">動作中</string>
+<string name="paused">一時停止中</string>
+<string name="stopped">停止中</string>
+<string name="interrupted">中断</string>
+<string name="brass">真鍮ベル</string>
+<string name="cow">カウベル</string>
+<string name="bright">山岳ベル</string>
+<string name="chime">風鈴</string>
+<string name="retro">レトロ</string>
+<string name="volume">ベル音量</string>
+<string name="sensitivity">感度</string>
+<string name="interval">間隔（秒）</string>
+<string name="preview">タップして試聴</string>
+<string name="low">低</string>
+<string name="medium">中</string>
+<string name="high">高</string>
+<string name="no_sensor">加速度センサーを利用できません</string>
+<string name="failed">音声サービスを開始できません</string>
+<string name="channel">ベル再生</string>
+<string name="notice">補助用ツールです。音が届かない場合があり、クマとの遭遇を防ぐ保証はありません。</string>
+<string name="data_pending">クマ出没情報：連携準備中</string>
+<string name="jitter">間隔にゆらぎを追加</string>
+<string name="headphones">イヤホンやBluetoothに出力されることがあります。出力先をご確認ください。</string>
+</resources>
