@@ -1,5 +1,9 @@
 const nodes = Array.from(document.querySelectorAll("[data-key]"));
-const en = Object.fromEntries(nodes.map((node) => [node.dataset.key, node.textContent]));
+const images = Array.from(document.querySelectorAll("[data-alt-key]"));
+const en = Object.fromEntries([
+  ...nodes.map((node) => [node.dataset.key, node.textContent]),
+  ...images.map((node) => [node.dataset.altKey, node.alt]),
+]);
 const strings = {
   en,
   zh: {
@@ -19,6 +23,8 @@ const strings = {
     source: "源码",
     privacy: "隐私",
     data: "数据项目",
+    bellImage: "山铃主界面",
+    reportImage: "山铃熊出没报告页面",
   },
   ja: {
     platform: "Android 10 以上 · プレビュー 0.1.0-alpha01",
@@ -37,11 +43,14 @@ const strings = {
     source: "ソースコード",
     privacy: "プライバシー",
     data: "データプロジェクト",
+    bellImage: "山鈴の操作画面",
+    reportImage: "山鈴のクマ出没情報画面",
   },
 };
 function selectLanguage(language) {
   document.documentElement.lang = language === "zh" ? "zh-Hans" : language;
   for (const node of nodes) node.textContent = strings[language][node.dataset.key];
+  for (const node of images) node.alt = strings[language][node.dataset.altKey];
   for (const button of document.querySelectorAll("[data-lang]")) {
     button.setAttribute("aria-pressed", String(button.dataset.lang === language));
   }
