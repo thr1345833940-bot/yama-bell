@@ -1,99 +1,253 @@
 package org.yamabell.app
 
-import android.app.*
-import android.content.*
+import android.app.Service
+import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.hardware.*
-import android.media.*
-import android.os.*
-import org.yamabell.core.*
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
+import androidx.core.app.ServiceCompat
+import org.yamabell.core.Clapper
+import org.yamabell.core.Melody
+import org.yamabell.core.Mode
+import org.yamabell.core.MotionInput
+import org.yamabell.core.RunState
+import org.yamabell.core.intervalMillis
 
 class BellService : Service(), SensorEventListener {
-    private lateinit var pool: SoundPool
+    private val handler = Handler(Looper.getMainLooper())
+    private val clapper = Clapper()
+    private val motion = MotionInput()
+    private val melody = Melody()
     private lateinit var sensors: SensorManager
-    private val handler=Handler(Looper.getMainLooper())
-    private val model=Clapper(); private val melody=Melody()
-    private val soundIds=IntArray(Control.toneIds.size)
-    private val ready=mutableSetOf<Int>()
-    private val streams=ArrayDeque<Int>()
-    private var lastNs=0L; private val gravity=DoubleArray(3); private var hasGravity=false
-    private var wake: PowerManager.WakeLock?=null
-    private var linear=false
-    private var error=false
-    private val timer=object:Runnable { override fun run() {
-        if(Control.state!=RunState.RUNNING || Control.mode(this@BellService)!=Mode.TIMER) return
-        play(1f,1f); scheduleTimer()
-    } }
-    override fun onBind(intent:Intent?)=null
-    override fun onCreate() {
-        super.onCreate(); Control.live=true; Control.state=RunState.STOPPED
-        sensors=getSystemService(SensorManager::class.java)
-        val attrs=AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()
-        pool=SoundPool.Builder().setMaxStreams(5).setAudioAttributes(attrs).build()
-        pool.setOnLoadCompleteListener { _,id,status -> if(status==0) ready.add(id) else { error=true; interrupt() } }
-        Control.toneIds.forEachIndexed { i,id -> soundIds[i]=pool.load(this,id,1) }
-        getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("bell",getString(R.string.channel),NotificationManager.IMPORTANCE_LOW))
-    }
-    override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int {
-        val command=intent?.action ?: Control.STOP
-        if(command==Control.STOP) { stopRun(); return START_NOT_STICKY }
-        if(!Control.prefs(this).getBoolean("active",false) && Control.state==RunState.STOPPED && command!=Control.TOGGLE) { stopRun(); return START_NOT_STICKY }
-        when(command) {
-            Control.TOGGLE -> Control.state=when(Control.state) {RunState.RUNNING->RunState.PAUSED; RunState.PAUSED->RunState.RUNNING; else->RunState.RUNNING}
-            Control.MODE -> Control.prefs(this).edit().putInt("mode",(Control.mode(this).ordinal+1)%3).apply()
-            Control.TONE -> Control.prefs(this).edit().putInt("tone",(Control.tone(this)+1)%Control.toneIds.size).apply()
+    private var sounds: BellAudio? = null
+    private var wake: PowerManager.WakeLock? = null
+    private var lastSample = 0L
+    private var lastHit = 0L
+    private var scheduledGeneration = 0
+    private var startId = 0
+
+    private val renewWake = object : Runnable {
+        override fun run() {
+            if (Control.state.status != RunState.RUNNING) return
+            holdWake()
         }
-        if(error) { interrupt(); return START_NOT_STICKY }
-        // User-initiated media playback only; never restart from boot or a killed process.
-        try { startForeground(17,notification(),ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK) }
-        catch(e:RuntimeException) { interrupt(); return START_NOT_STICKY }
-        Control.prefs(this).edit().putBoolean("active",true).apply()
-        configure(); Control.refresh(this)
+    }
+
+    private val bellTimer = object : Runnable {
+        override fun run() {
+            val settings = Control.state.settings
+            if (!active() || settings.respondsToMovement) return
+            val elapsed = if (settings.mode == Mode.MELODY) phrase(settings.tone) else {
+                ring(1f)
+                if (settings.burst) repeat(2) { index -> schedule(210L * (index + 1)) { ring(.8f) } }
+                0L
+            }
+            scheduleTimer(elapsed)
+        }
+    }
+
+    private val fallback = object : Runnable {
+        override fun run() {
+            val timeout = Control.state.settings.fallback * 1000L
+            if (!active() || timeout == 0L) return
+            val remaining = timeout - (SystemClock.elapsedRealtime() - lastHit)
+            if (remaining > 0) handler.postDelayed(this, remaining)
+            else {
+                ring(.77f)
+                lastHit = SystemClock.elapsedRealtime()
+                handler.postDelayed(this, timeout)
+            }
+        }
+    }
+
+    private val endRest = Runnable { resumeFromRest() }
+
+    override fun onCreate() {
+        super.onCreate()
+        sensors = getSystemService(SensorManager::class.java)
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        this.startId = startId
+        if (intent?.action != Control.START) {
+            stopSelfResult(startId)
+            return START_NOT_STICKY
+        }
+
+        val token = intent.getLongExtra(Control.SESSION, 0L)
+        try {
+            ServiceCompat.startForeground(this, BellNotifications.ID,
+                BellNotifications.make(this, Control.state), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+        } catch (_: RuntimeException) {
+            Control.failStart(token)
+            stopSelfResult(startId)
+            return START_NOT_STICKY
+        }
+
+        if (!Control.acceptStart(this, token)) {
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+            stopSelfResult(startId)
+            return START_NOT_STICKY
+        }
+        try {
+            sounds = BellAudio(this) { tone ->
+                if (tone == Control.state.settings.tone) finish(RunState.INTERRUPTED, R.string.audio_failed)
+            }
+            holdWake()
+            configure()
+        } catch (_: RuntimeException) {
+            finish(RunState.INTERRUPTED, R.string.audio_failed)
+        }
         return START_NOT_STICKY
     }
+
+    fun settingsChanged(before: BellSettings, after: BellSettings) {
+        if (active() && (before.mode != after.mode || before.melody != after.melody ||
+                before.interval != after.interval || before.timer != after.timer ||
+                before.fallback != after.fallback || before.burst != after.burst)) configure()
+    }
+
+    fun pause() {
+        if (Control.state.restingUntil > 0) resumeFromRest() else finish(RunState.PAUSED)
+    }
+
+    fun stop() = finish(RunState.STOPPED)
+
+    fun restFiveMinutes() {
+        if (!active()) return
+        quiet()
+        Control.setRest(SystemClock.elapsedRealtime() + REST_MILLIS)
+        handler.postDelayed(endRest, REST_MILLIS)
+    }
+
+    fun preview(tone: Tone, pitch: Float) = ring(1f, tone, pitch)
+
+    private fun resumeFromRest() {
+        if (Control.state.restingUntil == 0L) return
+        handler.removeCallbacks(endRest)
+        Control.setRest(0L)
+        configure()
+    }
+
+    private fun active(): Boolean = Control.state.status == RunState.RUNNING && Control.state.restingUntil == 0L
+
     private fun configure() {
-        handler.removeCallbacks(timer); sensors.unregisterListener(this); lastNs=0; hasGravity=false; model.reset(); melody.reset()
-        streams.forEach { pool.stop(it) }; streams.clear()
-        if(Control.state!=RunState.RUNNING) { releaseWake(); return }
-        // A partial lock is held only while actively running; no lock in pause/stop.
-        if(wake?.isHeld!=true) wake=getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"YamaBell:active").apply { setReferenceCounted(false); acquire() }
-        if(Control.mode(this)==Mode.TIMER) { scheduleTimer(); return }
-        val sensor=sensors.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION) ?: sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
-        if(sensor==null) { android.widget.Toast.makeText(this,R.string.no_sensor,android.widget.Toast.LENGTH_LONG).show(); interrupt(); return }
-        linear=sensor.type==Sensor.TYPE_LINEAR_ACCELERATION
-        if(!sensors.registerListener(this,sensor,25_000,handler)) interrupt()
+        quiet()
+        val settings = Control.state.settings
+        if (!active()) return
+        if (!settings.respondsToMovement) {
+            handler.postDelayed(bellTimer, 180L)
+            return
+        }
+
+        val sensor = sensors.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION)
+            ?: sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        if (sensor == null || !sensors.registerListener(this, sensor, 25_000, handler)) {
+            finish(RunState.INTERRUPTED, R.string.no_sensor)
+            return
+        }
+        sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE)?.let { sensors.registerListener(this, it, 40_000, handler) }
+        lastHit = SystemClock.elapsedRealtime()
+        if (settings.fallback > 0) handler.postDelayed(fallback, settings.fallback * 1000L)
     }
-    private fun scheduleTimer() {
-        val p=Control.prefs(this); handler.postDelayed(timer,intervalMillis(p.getInt("interval",5),p.getBoolean("jitter",true)))
+
+    private fun quiet() {
+        handler.removeCallbacks(bellTimer)
+        handler.removeCallbacks(fallback)
+        scheduledGeneration++
+        sensors.unregisterListener(this)
+        sounds?.silence()
+        lastSample = 0L
+        clapper.reset()
+        motion.reset()
+        melody.reset()
     }
-    override fun onSensorChanged(e:SensorEvent) {
-        if(Control.state!=RunState.RUNNING) return
-        val dt=if(lastNs==0L) .025 else (e.timestamp-lastNs)/1e9; lastNs=e.timestamp
-        val a=DoubleArray(3) { e.values[it].toDouble() }
-        if(!linear) { if(!hasGravity){a.copyInto(gravity);hasGravity=true;return}; val k=(dt/(.35+dt)).coerceIn(0.0,1.0); for(i in 0..2) { gravity[i]+=k*(a[i]-gravity[i]); a[i]-=gravity[i] } }
-        val sensitivity=doubleArrayOf(.65,1.0,1.65)[Control.prefs(this).getInt("sensitivity",1).coerceIn(0,2)]
-        val hit=model.step(a[0],a[1],a[2],dt,sensitivity) ?: return
-        play(hit.intensity,if(Control.mode(this)==Mode.MELODY) melody.nextRate() else hit.pitch)
+
+    private fun scheduleTimer(after: Long) {
+        val settings = Control.state.settings
+        handler.postDelayed(bellTimer, after + intervalMillis(settings.interval, settings.timer))
     }
-    override fun onAccuracyChanged(sensor:Sensor?,accuracy:Int) {}
-    private fun play(intensity:Float,pitch:Float) {
-        val id=soundIds[Control.tone(this)]; if(id !in ready) return
-        val vol=Control.prefs(this).getInt("volume",70).coerceIn(0,100)/100f*intensity*.65f
-        val stream=pool.play(id,vol,vol,1,0,pitch.coerceIn(.5f,2f))
-        if(stream!=0) { if(streams.size>=8) streams.removeFirst(); streams.addLast(stream) }
+
+    private fun schedule(after: Long, action: () -> Unit) {
+        val generation = scheduledGeneration
+        handler.postDelayed({ if (generation == scheduledGeneration && active()) action() }, after)
     }
-    private fun notification():Notification {
-        val open=PendingIntent.getActivity(this,0,Intent(this,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE)
-        return Notification.Builder(this,"bell").setSmallIcon(R.drawable.bell).setContentTitle(Control.stateName(this)).setContentText("${Control.modeName(this)} · ${getString(Control.toneNames[Control.tone(this)])}").setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
-            .addAction(Notification.Action.Builder(null,Control.toggleName(this),Control.pending(this,Control.TOGGLE)).build())
-            .addAction(Notification.Action.Builder(null,getString(R.string.stop),Control.pending(this,Control.STOP)).build()).build()
+
+    override fun onSensorChanged(event: SensorEvent) {
+        if (!active()) return
+        if (event.sensor.type == Sensor.TYPE_GYROSCOPE) {
+            motion.rotation(event.values[0], event.values[1], event.values[2])
+            return
+        }
+        if (event.sensor.type != Sensor.TYPE_LINEAR_ACCELERATION && event.sensor.type != Sensor.TYPE_ACCELEROMETER) return
+        val dt = if (lastSample == 0L) .025 else (event.timestamp - lastSample) / 1e9
+        lastSample = event.timestamp
+        val settings = Control.state.settings
+        val hit = motion.drive(event.values, dt, event.sensor.type == Sensor.TYPE_LINEAR_ACCELERATION, clapper,
+            SENSITIVITY[settings.sensitivity]) ?: return
+        lastHit = SystemClock.elapsedRealtime()
+        val pitch = if (settings.mode == Mode.MELODY) melody.nextNote(lastHit).rate else hit.pitch
+        ring(hit.intensity, pitch = pitch)
     }
-    private fun releaseWake() { wake?.let { if(it.isHeld) it.release() }; wake=null }
-    private fun interrupt() { Control.state=RunState.INTERRUPTED; Control.prefs(this).edit().putBoolean("active",true).apply(); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); Control.refresh(this) }
-    private fun stopRun() { Control.state=RunState.STOPPED; Control.prefs(this).edit().putBoolean("active",false).apply(); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); Control.refresh(this) }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+
+    private fun ring(intensity: Float, tone: Tone = Control.state.settings.tone, pitch: Float = 1f) {
+        sounds?.play(tone, Control.state.settings.volume / 100f * intensity * .75f, pitch)
+    }
+
+    private fun phrase(tone: Tone): Long {
+        val notes = melody.phrase(Control.state.settings.melody)
+        var delay = 0L
+        for (note in notes) {
+            schedule(delay) { ring(.85f, tone, note.rate) }
+            delay += (note.beats * 340).toLong()
+        }
+        return delay
+    }
+
+    private fun holdWake() {
+        val lock = wake ?: getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "YamaBell:ActivePlayback")
+            .apply { setReferenceCounted(false); wake = this }
+        lock.acquire(12 * 60_000L)
+        handler.removeCallbacks(renewWake)
+        handler.postDelayed(renewWake, 6 * 60_000L)
+    }
+
+    private fun cleanup() {
+        handler.removeCallbacksAndMessages(null)
+        quiet()
+        wake?.let { if (it.isHeld) it.release() }
+        wake = null
+        sounds?.close()
+        sounds = null
+    }
+
+    private fun finish(status: RunState, error: Int? = null) {
+        cleanup()
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        Control.detached(this, status, error)
+        stopSelfResult(startId)
+    }
+
     override fun onDestroy() {
-        handler.removeCallbacksAndMessages(null); sensors.unregisterListener(this); releaseWake(); pool.release()
-        if(Control.state!=RunState.STOPPED) Control.state=RunState.INTERRUPTED
-        Control.live=false; Control.refresh(this); super.onDestroy()
+        cleanup()
+        Control.detached(this, RunState.INTERRUPTED)
+        super.onDestroy()
+    }
+
+    private companion object {
+        val SENSITIVITY = doubleArrayOf(.65, 1.0, 1.6)
+        const val REST_MILLIS = 5 * 60_000L
     }
 }

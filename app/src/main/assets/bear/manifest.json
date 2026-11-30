@@ -1,0 +1,179 @@
+{
+  "assets": {
+    "exchange": {
+      "bytes": 114172,
+      "file": "japan-bear-data-0.1.0-jp.json",
+      "sha256": "77537f873be6d6e2dd172da50a4c70d0854660580f50637371a7337d56c78b5d"
+    },
+    "sqlite": {
+      "bytes": 217088,
+      "file": "japan-bear-data-0.1.0-jp.sqlite",
+      "sha256": "350b7b9b4bfdd3b03344ffb0919f7f5cbdaba8792a265961548cf6bbff29e0ce"
+    }
+  },
+  "counts": {
+    "alerts": 0,
+    "habitat": 4,
+    "history": 8,
+    "recent": 9
+  },
+  "coverage": [
+    {
+      "checked_on": "2026-11-30",
+      "ends_on": "2014-07-25",
+      "event_types": [
+        "sighting",
+        "tracks"
+      ],
+      "id": "nagaoka.fy2014.sample",
+      "layer": "history",
+      "note": "長岡市の2014年度CSVから4件を抽出。",
+      "region_code": "15202",
+      "source_id": "nagaoka.city.bear",
+      "starts_on": "2014-06-16",
+      "status": "sample"
+    },
+    {
+      "checked_on": "2026-11-30",
+      "ends_on": "2016-03-30",
+      "event_types": [
+        "sighting",
+        "tracks",
+        "droppings"
+      ],
+      "id": "nagaoka.fy2015.sample",
+      "layer": "history",
+      "note": "長岡市の2015年度CSVから4件を抽出。",
+      "region_code": "15202",
+      "source_id": "nagaoka.city.bear",
+      "starts_on": "2015-10-07",
+      "status": "sample"
+    },
+    {
+      "checked_on": "2026-11-30",
+      "ends_on": "2026-11-30",
+      "event_types": [
+        "sighting",
+        "human_injury"
+      ],
+      "id": "yamanashi.fy2026.gap",
+      "layer": "recent",
+      "note": "収録範囲の最終日以降。県の最新情報は公式ページで確認。",
+      "region_code": "19",
+      "source_id": "yamanashi.pref.sightings",
+      "starts_on": "2026-10-31",
+      "status": "gap"
+    },
+    {
+      "checked_on": "2026-11-30",
+      "ends_on": "2026-10-30",
+      "event_types": [
+        "sighting",
+        "human_injury"
+      ],
+      "id": "yamanashi.fy2026.sample",
+      "layer": "recent",
+      "note": "県のCSVから9件を抽出。直近1か月は配布元の対象外。",
+      "region_code": "19",
+      "source_id": "yamanashi.pref.sightings",
+      "starts_on": "2026-04-02",
+      "status": "sample"
+    },
+    {
+      "checked_on": "2026-11-30",
+      "ends_on": "2019-03-31",
+      "event_types": [],
+      "id": "yamanashi.habitat2019.sample",
+      "layer": "habitat",
+      "note": "2015〜2018年度調査の山梨県内4メッシュ。",
+      "region_code": "19",
+      "source_id": "moe.biodic.bear2019",
+      "starts_on": "2015-04-01",
+      "status": "sample"
+    }
+  ],
+  "distribution": "snapshot",
+  "layers": {
+    "alerts": {
+      "content_sha256": "7554062c9005a59fcf3b9e7282527182969378c21ecceacf9e3c879d8715cf38",
+      "coverage_checked_on": null,
+      "coverage_statuses": [],
+      "covered_through": null,
+      "record_count": 0
+    },
+    "habitat": {
+      "content_sha256": "1336e5d5c65c32cd76b1a21674f2734a68e2d52ce12c129b92e2815622f6a5d9",
+      "coverage_checked_on": "2026-11-30",
+      "coverage_statuses": [
+        "sample"
+      ],
+      "covered_through": "2019-03-31",
+      "record_count": 4
+    },
+    "history": {
+      "content_sha256": "85565633fe2f3a6186535d83f00589c4b556fd8427827faa6a86b63320616e20",
+      "coverage_checked_on": "2026-11-30",
+      "coverage_statuses": [
+        "sample"
+      ],
+      "covered_through": "2016-03-30",
+      "record_count": 8
+    },
+    "recent": {
+      "content_sha256": "2256984d5f00aeaaa5e78ea64730bc726cd130618755aa992d5ef0c4eeb1e793",
+      "coverage_checked_on": "2026-11-30",
+      "coverage_statuses": [
+        "gap",
+        "sample"
+      ],
+      "covered_through": "2026-10-30",
+      "record_count": 9
+    }
+  },
+  "manifest_version": 1,
+  "quality_note": "Verified source excerpts with sample coverage and reporting gaps.",
+  "release": {
+    "profile": "pilot",
+    "released_at": "2026-11-30T08:57:17Z",
+    "sequence": 1,
+    "version": "0.1.0"
+  },
+  "schema_version": 1,
+  "scope": {
+    "layer": "all",
+    "prefecture_code": null
+  },
+  "scope_id": "jp",
+  "sources": [
+    {
+      "attribution": "出典：「2019 クマ類全国分布メッシュ」（環境省 生物多様性センター）を japan-bear-data が抽出・加工。",
+      "id": "moe.biodic.bear2019",
+      "license_id": "CC-BY-4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "organization_raw": "環境省 生物多様性センター",
+      "terms_url": "https://www.biodic.go.jp/copyright/terms_of_service.html",
+      "title_raw": "2019 クマ類全国分布メッシュ",
+      "url": "https://geoportal.env.go.jp/datasets/c9496d832e564920a49a4127d903977c_0/about"
+    },
+    {
+      "attribution": "出典：「クマ出没情報」（長岡市）を japan-bear-data が抽出・加工。",
+      "id": "nagaoka.city.bear",
+      "license_id": "CC-BY-4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "organization_raw": "長岡市",
+      "terms_url": "https://www.city.nagaoka.niigata.jp/shisei/cate10/riyou_kiyaku.html",
+      "title_raw": "クマ出没情報",
+      "url": "https://www.city.nagaoka.niigata.jp/shisei/cate10/bousai/03.html"
+    },
+    {
+      "attribution": "出典：「ツキノワグマ出没・目撃情報（令和８年度）」（山梨県 森林環境部 自然共生推進課）を japan-bear-data が抽出・加工。",
+      "id": "yamanashi.pref.sightings",
+      "license_id": "CC-BY-4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "organization_raw": "山梨県 森林環境部 自然共生推進課",
+      "terms_url": "https://www.pref.yamanashi.jp/opendata/kiyaku.html",
+      "title_raw": "ツキノワグマ出没・目撃情報（令和８年度）",
+      "url": "https://catalog.dataplatform-yamanashi.jp/dataset/kuma1"
+    }
+  ]
+}
