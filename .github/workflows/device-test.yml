@@ -1,0 +1,52 @@
+name: Android emulator checks
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - run: tools/setup-android-ci.sh
+      - name: Prepare Android tool paths
+        run: |
+          test -c /dev/kvm
+          if [[ ! -w /dev/kvm || ! -r /dev/kvm ]]; then
+            sudo chgrp "$(id -gn)" /dev/kvm
+            sudo chmod g+rw /dev/kvm
+          fi
+          sdkmanager="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | sort | tail -1)"
+          test -x "$sdkmanager"
+          dirname "$sdkmanager" >> "$GITHUB_PATH"
+          printf '%s/platform-tools\n' "$ANDROID_HOME" >> "$GITHUB_PATH"
+      - uses: reactivecircus/android-emulator-runner@1dcd0090116d15e7c562f8db72807de5e036a4ed # v2.34.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          disk-size: 2048M
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back none -no-metrics
+          script: |
+            ./gradlew :app:connectedDebugAndroidTest
+            mkdir -p device-artifacts
+            adb shell am start -W -n org.yamabell.app.debug/org.yamabell.app.MainActivity
+            sleep 3
+            adb exec-out screencap -p > device-artifacts/bell.png
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: android-emulator-results
+          path: |
+            device-artifacts/
+            app/build/outputs/androidTest-results/connected/
+          if-no-files-found: ignore
