@@ -4,10 +4,18 @@ on:
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
       - 'v[0-9]+.[0-9]+.[0-9]+-beta[0-9]+'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing annotated release tag, such as v0.1.0-beta01'
+        required: true
+        type: string
 permissions:
   contents: read
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 concurrency:
-  group: android-release-${{ github.ref }}
+  group: android-release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 defaults:
   run:
@@ -17,8 +25,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
+      - name: Check release tag format
+        run: '[[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta[0-9]+)?$ ]]'
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
           persist-credentials: false
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
@@ -27,7 +38,8 @@ jobs:
       - run: tools/setup-android-ci.sh
       - name: Test and build the unsigned APK
         run: |
-          version="${GITHUB_REF_NAME#v}"
+          test "$(git cat-file -t "refs/tags/$RELEASE_TAG")" = tag
+          version="${RELEASE_TAG#v}"
           grep -Fxq "        versionName = \"$version\"" app/build.gradle.kts
           ./gradlew :core:check :app:lintRelease :app:assembleRelease
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -45,6 +57,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
           persist-credentials: false
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
@@ -69,7 +82,7 @@ jobs:
           unset YAMABELL_KEYSTORE_BASE64
 
           sdk_tools="$ANDROID_HOME/build-tools/36.0.0"
-          version="${GITHUB_REF_NAME#v}"
+          version="${RELEASE_TAG#v}"
           apk="release/YamaBell-$version.apk"
           mkdir release
           "$sdk_tools/zipalign" -P 16 4 unsigned/app-release-unsigned.apk "$signing_dir/aligned.apk"
@@ -93,9 +106,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          notes="$RUNNER_TEMP/yamabell-release-notes.md"
+          git for-each-ref --format='%(contents)' "refs/tags/$RELEASE_TAG" > "$notes"
+          test -s "$notes"
           flags=()
-          if [[ "$GITHUB_REF_NAME" == *-beta* ]]; then
+          if [[ "$RELEASE_TAG" == *-beta* ]]; then
             flags+=(--prerelease)
           fi
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --notes-from-tag "${flags[@]}" release/*.apk release/SHA256SUMS
+          gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --notes-file "$notes" "${flags[@]}" release/*.apk release/SHA256SUMS
