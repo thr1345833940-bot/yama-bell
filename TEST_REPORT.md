@@ -1,4 +1,18 @@
-# 测试记录 · 0.1.0-alpha01
+# 测试记录
+
+## 0.1.0-beta01 · 2026-12-01
+
+| 检验 | 结果 |
+| --- | --- |
+| 构建 | GitHub Actions 上的 `:core:check`、`:app:lintRelease` 和 `:app:assembleRelease` 通过 |
+| 长期签名 | 工作流从 Actions Secrets 读取密钥库和口令。发布 APK 的 v3 签名有效，证书 SHA-256 与仓库记录一致 |
+| APK 元数据 | `org.yamabell.app`，版本 `0.1.0-beta01`，版本代码 2，minSdk 29，targetSdk 36 |
+| 公开下载 | 匿名重新下载 APK 与 `SHA256SUMS`，通过 SHA-256、ZIP 对齐、签名、包名和版本校验 |
+| 内置数据 | 已发布 APK 内的 SQLite 文件与源码中的 Japan Bear Data v0.1.0 样本具有一致的 SHA-256 |
+
+首次运行的签名步骤通过，上传因 GitHub CLI 的发布参数冲突而停止。修正后从 `main` 以原标签重跑并完成发布。设备测试记录见下方的 alpha 版本，签名版的真机安装与锁屏运行待验证。[发布工作流](https://github.com/thr1345833940-bot/yama-bell/actions/runs/46586991881) · [APK 校验文件](https://github.com/thr1345833940-bot/yama-bell/releases/download/v0.1.0-beta01/SHA256SUMS)
+
+## 0.1.0-alpha01 · 2026-11-30
 
 环境为 JDK 17、Gradle 8.13、Android SDK 36，执行日期为 2026-11-30。
 
