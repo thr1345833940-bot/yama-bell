@@ -1,7 +1,13 @@
 # Android 签名
 
-预览 APK 的应用 ID 是 `org.yamabell.app.debug`，来自 Android Gradle Plugin 的调试签名。预览之间的覆盖安装要求签名证书一致。重建预览所用证书变化时，手机会将其识别为不同签名，重新安装预览会涉及其本地数据。
+长期签名从 `0.1.0-beta01` 起使用应用 ID `org.yamabell.app`。此前的 `0.1.0-alpha01` 使用 `org.yamabell.app.debug` 和调试证书。Android 将两者作为独立应用安装，各自保存设置。
 
-长期升级使用发布包名 `org.yamabell.app`。在开始正式发布前，由维护者确定私钥备份和签名地点。正式自建签名读取 `YAMABELL_KEYSTORE` 路径与 `YAMABELL_STORE_PASSWORD`，要求密钥别名为 `yamabell`，PKCS#12 存储与密钥使用同一个口令。
+## 发布流程
 
-可在电脑上使用安全保管的 PKCS#12 私钥和系统环境导出的变量构建，并用 Android Build Tools 的 `apksigner verify --print-certs` 核对证书指纹。每次正式升级沿用同一个签名身份、原应用 ID，并递增 `versionCode`。仓库现有自动发布工作流构建预览。
+每次发布递增 `app/build.gradle.kts` 中的 `versionCode`，更新 `versionName`，再推送与版本名匹配的 annotated tag，例如 `v0.1.0-beta01` 或 `v0.1.0`。工作流从标签说明生成 Release 文案，`-beta` 标签发布为预发行版。
+
+编译任务生成未签名 APK。发布任务使用仓库 Actions Secrets 中的 `YAMABELL_KEYSTORE_BASE64` 和 `YAMABELL_STORE_PASSWORD` 签名，验证包名、版本和 [证书 SHA-256 指纹](tools/release-certificate-sha256.txt)，再发布 APK 和 `SHA256SUMS`。签名使用 PKCS#12 格式，别名为 `yamabell`，密钥与密钥库共用口令。
+
+后续覆盖安装沿用签名证书与应用 ID，并提高 `versionCode`。有独立保管的密钥时，可在电脑上设置 `YAMABELL_KEYSTORE` 路径及 `YAMABELL_STORE_PASSWORD`，执行 `./gradlew :app:assembleRelease`。用 Android Build Tools 的 `apksigner verify --print-certs` 核对证书指纹。
+
+GitHub 设置页只显示 Secrets 的名称及更新时间。仓库或 Secrets 丢失后，恢复同一签名身份依赖维护者独立保管的密钥库和口令。
