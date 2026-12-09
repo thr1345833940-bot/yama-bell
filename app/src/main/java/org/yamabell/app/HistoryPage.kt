@@ -96,6 +96,34 @@ internal fun HistoryPage(store: BearStore) {
 
     SectionLabel(R.string.history_tab)
     Text(stringResource(R.string.data_overview), color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        FilledTonalButton(
+            enabled = !updateRunning,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            onClick = {
+                updateRunning = true
+                updateStatus = null
+                scope.launch {
+                    try {
+                        val updated = store.update()
+                        dataVersion = updated
+                        updateStatus = if (updated == null) R.string.data_current else R.string.data_updated
+                        if (updated != null) revision++
+                    } catch (e: Exception) {
+                        if (e is CancellationException) throw e
+                        updateStatus = R.string.data_failed
+                    } finally {
+                        updateRunning = false
+                    }
+                }
+            },
+        ) {
+            Text(stringResource(if (updateRunning) R.string.checking_data else R.string.check_data))
+        }
+        updateStatus?.let { status ->
+            Text(if (status == R.string.data_updated) stringResource(status, dataVersion.orEmpty()) else stringResource(status))
+        }
+    }
     Box {
         OutlinedButton(onClick = { areaMenu = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
             Text(if (position != null) stringResource(R.string.position)
@@ -189,24 +217,6 @@ internal fun HistoryPage(store: BearStore) {
             }
         }
     }
-    OutlinedButton(enabled = !updateRunning, onClick = {
-        updateRunning = true
-        updateStatus = null
-        scope.launch {
-            try {
-                val updated = store.update()
-                dataVersion = updated
-                updateStatus = if (updated == null) R.string.data_current else R.string.data_updated
-                if (updated != null) revision++
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                updateStatus = R.string.data_failed
-            } finally {
-                updateRunning = false
-            }
-        }
-    }) { Text(stringResource(if (updateRunning) R.string.checking_data else R.string.check_data)) }
-    updateStatus?.let { Text(if (it == R.string.data_updated) stringResource(it, dataVersion.orEmpty()) else stringResource(it)) }
 }
 
 @android.annotation.SuppressLint("MissingPermission")
