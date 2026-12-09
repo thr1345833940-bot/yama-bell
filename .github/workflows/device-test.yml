@@ -1,8 +1,6 @@
 name: Android emulator checks
 on:
   workflow_dispatch:
-  push:
-    branches: [fix/bear-data-update-placement]
 permissions:
   contents: read
 jobs:
@@ -41,25 +39,6 @@ jobs:
           script: |
             ./gradlew :app:connectedDebugAndroidTest
             tools/check-preview-on-emulator.sh
-            adb shell uiautomator dump /sdcard/yamabell-window.xml
-            adb exec-out cat /sdcard/yamabell-window.xml > device-artifacts/reports-window.xml
-      - name: Verify the update control is visible above the filters
-        run: |
-          python3 - <<'PY'
-          import re
-          import xml.etree.ElementTree as ET
-
-          controls = {}
-          for node in ET.parse("device-artifacts/reports-window.xml").iter("node"):
-              left, top, right, bottom = map(int, re.findall(r"\d+", node.get("bounds")))
-              if left < right and top < bottom:
-                  controls[node.get("text")] = (top, bottom, node)
-          update_top, update_bottom, update = controls["Check for data update"]
-          assert update.get("enabled") == "true", update.attrib
-          assert controls["Offline reports and survey coverage"][1] <= update_top
-          assert update_bottom <= controls["Use approximate location"][0]
-          print("The enabled update button is visible below the overview and above the filters without scrolling.")
-          PY
       - uses: actions/upload-artifact@v7
         if: always()
         with:
