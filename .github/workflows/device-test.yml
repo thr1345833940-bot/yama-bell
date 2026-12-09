@@ -57,7 +57,7 @@ jobs:
           update_top, update_bottom, update = controls["Check for data update"]
           assert update.get("enabled") == "true", update.attrib
           assert controls["Offline reports and survey coverage"][1] <= update_top
-          assert update_bottom <= controls["Near me"][0]
+          assert update_bottom <= controls["Use approximate location"][0]
           print("The enabled update button is visible below the overview and above the filters without scrolling.")
           PY
       - uses: actions/upload-artifact@v7
