@@ -8,6 +8,7 @@ import java.io.File
 import java.io.InputStream
 import java.net.URI
 import java.security.MessageDigest
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
@@ -28,7 +29,7 @@ internal data class Report(
 )
 internal data class BearSource(val title: String, val attribution: String, val url: String, val license: String)
 internal data class HistoryResult(
-    val version: String, val through: String?, val count: Int, val reports: List<Report>,
+    val version: String, val releasedAt: Instant?, val through: String?, val count: Int, val reports: List<Report>,
     val coverage: String, val coverageNotes: List<String>, val meshCount: Int, val sources: List<BearSource>,
 )
 
@@ -77,8 +78,17 @@ internal class BearStore(private val context: Context) {
                 ranges.isEmpty() -> "none"
                 else -> "partial"
             }
-            HistoryResult(pack.version, through, reports.first, reports.second, coverage,
-                ranges.map { it.second }.distinct(), meshes(db, area, position), sources)
+            HistoryResult(
+                version = pack.version,
+                releasedAt = pack.releasedAt,
+                through = through,
+                count = reports.first,
+                reports = reports.second,
+                coverage = coverage,
+                coverageNotes = ranges.map { it.second }.distinct(),
+                meshCount = meshes(db, area, position),
+                sources = sources,
+            )
         }
     }
 
@@ -273,12 +283,13 @@ internal class BearStore(private val context: Context) {
         val release = body.getJSONObject("release")
         val version = release.getString("version")
         val sequence = release.getLong("sequence")
+        val releasedAt = release.textOrNull("released_at")?.let { runCatching { Instant.parse(it) }.getOrNull() }
         val name = asset.getString("file")
         val size = asset.getLong("bytes")
         val sha256 = asset.getString("sha256")
         require(version.matches(Regex("(?:0|[1-9][0-9]{0,8})(?:\\.(?:0|[1-9][0-9]{0,8})){2}")) && sequence > 0 &&
             name == "japan-bear-data-$version-jp.sqlite" && size in 1..104_857_600 && sha256.matches(Regex("[a-f0-9]{64}")))
-        return Pack(bytes, body, version, sequence, name, size, sha256)
+        return Pack(bytes, body, version, sequence, name, size, sha256, releasedAt)
     }
 
     private fun <T> download(initial: URI, consume: (InputStream) -> T): T {
@@ -305,7 +316,7 @@ internal class BearStore(private val context: Context) {
 
     private data class Pack(
         val bytes: ByteArray, val document: JSONObject, val version: String, val sequence: Long,
-        val name: String, val size: Long, val sha256: String,
+        val name: String, val size: Long, val sha256: String, val releasedAt: Instant?,
     ) {
         fun isNewerThan(other: Pack): Boolean {
             val before = other.version.split('.').map(String::toInt)

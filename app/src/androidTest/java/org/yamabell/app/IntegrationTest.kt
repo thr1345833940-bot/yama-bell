@@ -4,6 +4,7 @@ import android.os.SystemClock
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import java.time.Instant
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -23,6 +24,7 @@ class IntegrationTest {
 
         val yamanashi = store.query("19", null, 5, HistoryWindow.ALL, "ja")
         assertEquals("0.1.0", yamanashi.version)
+        assertEquals(Instant.parse("2026-11-30T08:57:17Z"), yamanashi.releasedAt)
         assertEquals(9, yamanashi.count)
         assertEquals(4, yamanashi.meshCount)
         assertEquals("partial", yamanashi.coverage)

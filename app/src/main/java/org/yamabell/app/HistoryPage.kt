@@ -12,22 +12,34 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.location.LocationManagerCompat
 import java.text.DateFormat
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import org.yamabell.core.DistanceMatch
 import kotlin.coroutines.resume
+
+private val packReleaseTimeFormat =
+    DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm", Locale.ROOT).withZone(ZoneId.of("Asia/Tokyo"))
 
 @Composable
 internal fun HistoryPage(store: BearStore) {
@@ -44,15 +56,15 @@ internal fun HistoryPage(store: BearStore) {
     var kept by remember { mutableStateOf(rememberedPosition(context)) }
     var usesLastPosition by remember { mutableStateOf(false) }
     var locating by remember { mutableStateOf(false) }
-    var updateRunning by remember { mutableStateOf(false) }
     var locationError by remember { mutableStateOf(false) }
-    var readError by remember { mutableStateOf(false) }
-    var updateStatus by remember { mutableStateOf<Int?>(null) }
-    var dataVersion by remember { mutableStateOf<String?>(null) }
-    var result by remember { mutableStateOf<HistoryResult?>(null) }
     var revision by remember { mutableIntStateOf(0) }
     var radius by rememberSaveable { mutableIntStateOf(5) }
     var areaMenu by remember { mutableStateOf(false) }
+    var areaReadError by remember(language, revision) { mutableStateOf(false) }
+    var packVersion by remember { mutableStateOf<Pair<String, Instant?>?>(null) }
+    val queryResult = remember(area, position, radius, window, language, revision) {
+        mutableStateOf<Result<HistoryResult>?>(null)
+    }
 
     fun locate() {
         if (locating) return
@@ -81,53 +93,37 @@ internal fun HistoryPage(store: BearStore) {
             areas = store.areas(language)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            readError = true
+            areaReadError = true
         }
     }
-    LaunchedEffect(area, position, radius, window, language, revision) {
+    LaunchedEffect(queryResult) {
         try {
-            result = store.query(area.takeIf { position == null }, position, radius, window, language)
-            readError = false
+            val history = store.query(area.takeIf { position == null }, position, radius, window, language)
+            packVersion = history.version to history.releasedAt
+            queryResult.value = Result.success(history)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            readError = true
+            queryResult.value = Result.failure(e)
         }
     }
 
     SectionLabel(R.string.history_tab)
     Text(stringResource(R.string.data_overview), color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        FilledTonalButton(
-            enabled = !updateRunning,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            onClick = {
-                updateRunning = true
-                updateStatus = null
-                scope.launch {
-                    try {
-                        val updated = store.update()
-                        dataVersion = updated
-                        updateStatus = if (updated == null) R.string.data_current else R.string.data_updated
-                        if (updated != null) revision++
-                    } catch (e: Exception) {
-                        if (e is CancellationException) throw e
-                        updateStatus = R.string.data_failed
-                    } finally {
-                        updateRunning = false
-                    }
-                }
-            },
-        ) {
-            Text(stringResource(if (updateRunning) R.string.checking_data else R.string.check_data))
-        }
-        updateStatus?.let { status ->
-            Text(if (status == R.string.data_updated) stringResource(status, dataVersion.orEmpty()) else stringResource(status))
+    val versionLabel = packVersion?.let { (version, releasedAt) ->
+        if (releasedAt == null) {
+            stringResource(R.string.data_version, version)
+        } else {
+            stringResource(R.string.data_version_released_at, version, packReleaseTimeFormat.format(releasedAt))
         }
     }
+    DataUpdateControls(store, versionLabel) { revision++ }
     Box {
         OutlinedButton(onClick = { areaMenu = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-            Text(if (position != null) stringResource(R.string.position)
-            else areas.firstOrNull { it.code == area }?.title ?: stringResource(R.string.area_select))
+            val areaTitle = areas.firstOrNull { it.code == area }?.title
+            Text(
+                if (position == null && areaTitle != null) stringResource(R.string.area_selected, areaTitle)
+                else stringResource(R.string.area_select),
+            )
         }
         DropdownMenu(expanded = areaMenu, onDismissRequest = { areaMenu = false }) {
             val ordered = areas.filter { it.code.length == 2 }.flatMap { parent ->
@@ -137,6 +133,7 @@ internal fun HistoryPage(store: BearStore) {
                 DropdownMenuItem(text = { Text(entry.title) }, onClick = {
                     area = entry.code
                     position = null
+                    locationError = false
                     areaMenu = false
                 }, contentPadding = PaddingValues(horizontal = if (entry.code.length == 2) 16.dp else 33.dp))
             }
@@ -168,15 +165,27 @@ internal fun HistoryPage(store: BearStore) {
         Choices(radii.map { stringResource(R.string.km, it) }, radii.indexOf(radius)) { radius = radii[it] }
     }
     val periods = listOf(R.string.week, R.string.month, R.string.year, R.string.five_years, R.string.ten_years, R.string.all_time)
-    Choices(periods.map { stringResource(it) }, window.ordinal) { window = HistoryWindow.entries[it] }
+    val history = queryResult.value?.getOrNull()
+    val queryFailed = queryResult.value?.isFailure == true
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Choices(periods.map { stringResource(it) }, window.ordinal) { window = HistoryWindow.entries[it] }
+        if (queryFailed || areaReadError) {
+            Text(stringResource(R.string.data_read_failed), color = MaterialTheme.colorScheme.error)
+        }
+        if (!queryFailed) {
+            Text(
+                if (history == null) stringResource(R.string.loading_reports)
+                else pluralStringResource(R.plurals.report_count, history.count, history.count),
+                modifier = Modifier.align(Alignment.End).semantics { liveRegion = LiveRegionMode.Polite },
+                style = MaterialTheme.typography.titleSmall,
+            )
+        }
+    }
 
-    if (readError) Text(stringResource(R.string.data_read_failed), color = MaterialTheme.colorScheme.error)
-    result?.let { history ->
+    if (history != null) {
         Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                Text(stringResource(R.string.report_count, history.count), style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold)
                 Text(stringResource(when (history.coverage) {
                     "partial" -> R.string.coverage_partial
                     "none" -> R.string.coverage_none
@@ -207,7 +216,6 @@ internal fun HistoryPage(store: BearStore) {
             HorizontalDivider()
         }
         Text(stringResource(R.string.reports_note), style = MaterialTheme.typography.bodySmall)
-        Text(stringResource(R.string.data_version, history.version), style = MaterialTheme.typography.labelLarge)
         SectionLabel(R.string.source_attribution)
         for (source in history.sources) {
             Text(source.attribution, style = MaterialTheme.typography.bodySmall)
@@ -215,6 +223,68 @@ internal fun HistoryPage(store: BearStore) {
                 TextButton(onClick = { uriHandler.openUri(source.url) }) { Text(stringResource(R.string.source_original)) }
                 TextButton(onClick = { uriHandler.openUri(source.license) }) { Text("CC BY 4.0") }
             }
+        }
+    }
+}
+
+@Composable
+private fun DataUpdateControls(store: BearStore, versionLabel: String?, onUpdated: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var updating by remember { mutableStateOf(false) }
+    var status by rememberSaveable { mutableStateOf<Int?>(null) }
+    var updatedVersion by rememberSaveable { mutableStateOf<String?>(null) }
+
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilledTonalButton(
+            enabled = !updating,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            onClick = {
+                if (updating) return@FilledTonalButton
+                updating = true
+                status = null
+                scope.launch {
+                    try {
+                        val updated = store.update()
+                        updatedVersion = updated
+                        status = if (updated == null) R.string.data_current else R.string.data_updated
+                        if (updated != null) onUpdated()
+                    } catch (e: Exception) {
+                        if (e is CancellationException) throw e
+                        status = R.string.data_failed
+                    } finally {
+                        updating = false
+                    }
+                }
+            },
+        ) {
+            if (updating) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                )
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(stringResource(if (updating) R.string.checking_data else R.string.check_data))
+        }
+        status?.let { notice ->
+            val colors = MaterialTheme.colorScheme
+            val failed = notice == R.string.data_failed
+            Surface(
+                modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+                shape = RoundedCornerShape(12.dp),
+                color = if (failed) colors.errorContainer else colors.surfaceVariant,
+                contentColor = if (failed) colors.onErrorContainer else colors.onSurfaceVariant,
+            ) {
+                Text(
+                    if (notice == R.string.data_updated) stringResource(notice, updatedVersion.orEmpty())
+                    else stringResource(notice),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        }
+        versionLabel?.let {
+            Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         }
     }
 }
