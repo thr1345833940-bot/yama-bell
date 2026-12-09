@@ -1,6 +1,8 @@
 name: Android emulator checks
 on:
   workflow_dispatch:
+  push:
+    branches: [fix/bear-reports-feedback]
 permissions:
   contents: read
 jobs:
