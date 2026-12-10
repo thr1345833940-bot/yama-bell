@@ -1,7 +1,6 @@
-name: Verify signed Android upgrade
+name: Android emulator checks
 on:
-  push:
-    branches: ["verify/beta03-ui"]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -12,17 +11,12 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Download and validate both signed releases
-        run: |
-          for tag in v0.1.0-beta02 v0.1.0-beta03; do
-            mkdir -p "$tag"
-            version="${tag#v}"
-            base="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag"
-            for asset in "YamaBell-$version.apk" SHA256SUMS; do
-              curl --fail --silent --show-error --location --retry 3 "$base/$asset" -o "$tag/$asset"
-            done
-            (cd "$tag" && sha256sum --check SHA256SUMS)
-          done
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - run: tools/setup-android-ci.sh
       - name: Prepare Android tool paths
         run: |
           test -c /dev/kvm
@@ -43,11 +37,12 @@ jobs:
           disk-size: 2048M
           emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back none -no-metrics
           script: |
-            bash tools/check-signed-upgrade.sh
+            ./gradlew :app:connectedDebugAndroidTest
+            tools/check-preview-on-emulator.sh
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: beta03-signed-upgrade
+          name: android-emulator-results
           path: |
             device-artifacts/
             app/build/outputs/androidTest-results/connected/
