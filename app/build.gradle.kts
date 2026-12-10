@@ -13,8 +13,8 @@ android {
         applicationId = "org.yamabell.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.1.0-beta03"
+        versionCode = 5
+        versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

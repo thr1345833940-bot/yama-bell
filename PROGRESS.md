@@ -1,10 +1,10 @@
 # 开发进度
 
-当前里程碑为 `0.1.0-beta03`。
+当前里程碑为正式版 `0.1.0`。
 
 | 模块 | 状态 |
 | --- | --- |
-| Android 工程 | Kotlin、Compose、Gradle Wrapper 与 GitHub Actions。可通过 Release 安装预览包 |
+| Android 工程 | Kotlin、Compose、Gradle Wrapper 与 GitHub Actions。可通过 GitHub Release 安装签名 APK |
 | 核心发声 | 感应、定时、三种旋律方式、五种原创音色、手动试听 |
 | 快捷控制 | 三档适配小部件及其音色列表、快捷磁贴、通知 |
 | 服务 | 用户启动、启停与暂停恢复、运行中切换、五分钟休息 |
