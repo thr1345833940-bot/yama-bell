@@ -1,328 +1,280 @@
 package org.yamabell.app
 
 import android.Manifest
-import android.content.Context
-import android.content.pm.PackageManager
-import android.location.LocationManager
-import android.os.CancellationSignal
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.core.location.LocationManagerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.text.DateFormat
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
+import kotlin.math.ceil
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withTimeoutOrNull
-import org.yamabell.core.DistanceMatch
-import kotlin.coroutines.resume
+import kotlinx.coroutines.withContext
 
-private val packReleaseTimeFormat =
-    DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm", Locale.ROOT).withZone(ZoneId.of("Asia/Tokyo"))
+private val nearbySaver = listSaver<NearbyQuery?, Any>(
+    save = {
+        it?.let { (position, origin) ->
+            listOf(position.latitude, position.longitude, position.error ?: -1f, position.recordedAt, origin.name)
+        }.orEmpty()
+    },
+    restore = { NearbyQuery(UserPosition(it[0] as Double, it[1] as Double, (it[2] as Float).takeIf { error -> error > 0 },
+        it[3] as Long), PositionOrigin.valueOf(it[4] as String)) },
+)
 
 @Composable
-internal fun HistoryPage(store: BearStore) {
+internal fun HistoryPage(store: BearStore, updates: ReportUpdates, checkUpdates: () -> Unit) {
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
     val language = if (locale.language == "zh" && locale.script != "Hant" && locale.country !in setOf("TW", "HK", "MO"))
         "zh-Hans" else locale.language
     val scope = rememberCoroutineScope()
-    val uriHandler = LocalUriHandler.current
-    var areas by remember { mutableStateOf(emptyList<Area>()) }
-    var area by rememberSaveable { mutableStateOf("19") }
+    val locator = remember(context) { NearbyLocator(context) }
+    val adminNames = remember(context) { AdminNames(context) }
+    val update by updates.data.collectAsStateWithLifecycle()
+    var areaCode by rememberSaveable { mutableStateOf("19") }
     var window by rememberSaveable { mutableStateOf(HistoryWindow.YEAR) }
-    var position by remember { mutableStateOf<UserPosition?>(null) }
-    var kept by remember { mutableStateOf(rememberedPosition(context)) }
-    var usesLastPosition by remember { mutableStateOf(false) }
-    var locating by remember { mutableStateOf(false) }
-    var locationError by remember { mutableStateOf(false) }
-    var revision by remember { mutableIntStateOf(0) }
     var radius by rememberSaveable { mutableIntStateOf(5) }
+    var nearby by rememberSaveable(stateSaver = nearbySaver) { mutableStateOf<NearbyQuery?>(null) }
+    var kept by remember { mutableStateOf(rememberedPosition(context)) }
     var areaMenu by remember { mutableStateOf(false) }
-    var areaReadError by remember(language, revision) { mutableStateOf(false) }
-    var packVersion by remember { mutableStateOf<Pair<String, Instant?>?>(null) }
-    val queryResult = remember(area, position, radius, window, language, revision) {
-        mutableStateOf<Result<HistoryResult>?>(null)
+    var locationJob by remember { mutableStateOf<Job?>(null) }
+    var locating by remember { mutableStateOf(false) }
+    var permissionPending by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<LocationProblem?>(null) }
+    var retry by remember { mutableIntStateOf(0) }
+
+    fun cancelLocation() {
+        locationJob?.cancel()
+        locationJob = null
+        locating = false
     }
 
     fun locate() {
         if (locating) return
         locating = true
-        locationError = false
-        scope.launch {
+        problem = null
+        val requestJob = scope.launch(start = CoroutineStart.LAZY) {
             try {
-                val found = try { askApproximatePosition(context) } catch (_: SecurityException) { null }
-                if (found != null) {
-                    usesLastPosition = false
-                    position = found
-                    kept = found
-                    keepPosition(context, found)
-                } else locationError = true
-            } finally {
-                locating = false
-            }
-        }
-    }
-    val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        if (it) locate() else locationError = true
-    }
-
-    LaunchedEffect(language, revision) {
-        try {
-            areas = store.areas(language)
-        } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            areaReadError = true
-        }
-    }
-    LaunchedEffect(queryResult) {
-        try {
-            val history = store.query(area.takeIf { position == null }, position, radius, window, language)
-            packVersion = history.version to history.releasedAt
-            queryResult.value = Result.success(history)
-        } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            queryResult.value = Result.failure(e)
-        }
-    }
-
-    SectionLabel(R.string.history_tab)
-    Text(stringResource(R.string.data_overview), color = MaterialTheme.colorScheme.onSurfaceVariant)
-    val versionLabel = packVersion?.let { (version, releasedAt) ->
-        if (releasedAt == null) {
-            stringResource(R.string.data_version, version)
-        } else {
-            stringResource(R.string.data_version_released_at, version, packReleaseTimeFormat.format(releasedAt))
-        }
-    }
-    DataUpdateControls(store, versionLabel) { revision++ }
-    Box {
-        OutlinedButton(onClick = { areaMenu = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-            val areaTitle = areas.firstOrNull { it.code == area }?.title
-            Text(
-                if (position == null && areaTitle != null) stringResource(R.string.area_selected, areaTitle)
-                else stringResource(R.string.area_select),
-            )
-        }
-        DropdownMenu(expanded = areaMenu, onDismissRequest = { areaMenu = false }) {
-            val ordered = areas.filter { it.code.length == 2 }.flatMap { parent ->
-                listOf(parent) + areas.filter { it.parent == parent.code }
-            }
-            for (entry in ordered) {
-                DropdownMenuItem(text = { Text(entry.title) }, onClick = {
-                    area = entry.code
-                    position = null
-                    locationError = false
-                    areaMenu = false
-                }, contentPadding = PaddingValues(horizontal = if (entry.code.length == 2) 16.dp else 33.dp))
-            }
-        }
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = {
-            if (context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) locate()
-            else locationPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
-        }, enabled = !locating, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
-            Text(stringResource(if (locating) R.string.locating else R.string.near_me))
-        }
-        kept?.let { last ->
-            TextButton(onClick = { position = last; usesLastPosition = true; locationError = false }) {
-                Text(stringResource(R.string.last_position))
-            }
-        }
-    }
-    if (locationError) Text(stringResource(R.string.location_unavailable), color = MaterialTheme.colorScheme.error)
-    position?.let { location ->
-        val time = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, locale).format(Date(location.recordedAt))
-        val stale = System.currentTimeMillis() - location.recordedAt > 20 * 60_000L
-        Text(stringResource(if (stale || usesLastPosition) R.string.location_old else R.string.location_time, time))
-        val error = location.error
-        Text(if (error == null) stringResource(R.string.location_accuracy_unknown)
-        else stringResource(R.string.location_accuracy, stringResource(R.string.km, (error / 1000).toInt().coerceAtLeast(1))))
-        val radii = listOf(3, 5, 10, 20)
-        SectionLabel(R.string.radius)
-        Choices(radii.map { stringResource(R.string.km, it) }, radii.indexOf(radius)) { radius = radii[it] }
-    }
-    val periods = listOf(R.string.week, R.string.month, R.string.year, R.string.five_years, R.string.ten_years, R.string.all_time)
-    val history = queryResult.value?.getOrNull()
-    val queryFailed = queryResult.value?.isFailure == true
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Choices(periods.map { stringResource(it) }, window.ordinal) { window = HistoryWindow.entries[it] }
-        if (queryFailed || areaReadError) {
-            Text(stringResource(R.string.data_read_failed), color = MaterialTheme.colorScheme.error)
-        }
-        if (!queryFailed) {
-            Text(
-                if (history == null) stringResource(R.string.loading_reports)
-                else pluralStringResource(R.plurals.report_count, history.count, history.count),
-                modifier = Modifier.align(Alignment.End).semantics { liveRegion = LiveRegionMode.Polite },
-                style = MaterialTheme.typography.titleSmall,
-            )
-        }
-    }
-
-    if (history != null) {
-        Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp)) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                Text(stringResource(when (history.coverage) {
-                    "partial" -> R.string.coverage_partial
-                    "none" -> R.string.coverage_none
-                    else -> R.string.coverage_unknown
-                }))
-                history.through?.let { Text(stringResource(R.string.reports_latest, it)) }
-                if (history.meshCount > 0) Text(stringResource(R.string.habitat_found, history.meshCount))
-                Text(stringResource(R.string.alerts_unavailable), style = MaterialTheme.typography.bodySmall)
-            }
-        }
-        for (note in history.coverageNotes) Text(note, style = MaterialTheme.typography.bodySmall)
-        for (report in history.reports) {
-            Column(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text("${report.date}　${report.event}", fontWeight = FontWeight.Bold)
-                if (report.place.isNotBlank()) Text(report.place)
-                report.spatial?.let { spatial ->
-                    val explanation = when (spatial.kind) {
-                        DistanceMatch.Kind.UNBOUNDED -> stringResource(R.string.approx_near)
-                        DistanceMatch.Kind.OVERLAPS -> stringResource(R.string.possible_near)
-                        DistanceMatch.Kind.WITHIN -> spatial.approximateKm?.takeIf { it > 0 }?.let { stringResource(R.string.km, it) }
-                            ?: stringResource(R.string.approx_near)
+                when (val request = locator.locate()) {
+                    is LocationResult.Found -> {
+                        nearby = request.query
+                        val position = request.query.position
+                        if (kept == null || position.recordedAt >= requireNotNull(kept).recordedAt) {
+                            kept = position
+                            keepPosition(context, position)
+                        }
                     }
-                    Text(explanation, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    is LocationResult.Failed -> problem = request.problem
                 }
-                report.description?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-                TextButton(onClick = { uriHandler.openUri(report.url) }) { Text(report.source) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                problem = LocationProblem.UNAVAILABLE
+            } finally {
+                if (locationJob == coroutineContext[Job]) {
+                    locating = false
+                    locationJob = null
+                }
             }
-            HorizontalDivider()
         }
-        Text(stringResource(R.string.reports_note), style = MaterialTheme.typography.bodySmall)
-        SectionLabel(R.string.source_attribution)
-        for (source in history.sources) {
-            Text(source.attribution, style = MaterialTheme.typography.bodySmall)
-            Row {
-                TextButton(onClick = { uriHandler.openUri(source.url) }) { Text(stringResource(R.string.source_original)) }
-                TextButton(onClick = { uriHandler.openUri(source.license) }) { Text("CC BY 4.0") }
-            }
+        locationJob = requestJob
+        requestJob.start()
+    }
+
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        permissionPending = false
+        if (granted) locate() else problem = LocationProblem.PERMISSION
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { cancelLocation() }
+
+    val details = remember(update.revision, retry) { mutableStateOf<Result<PackDetails>?>(null) }
+    LaunchedEffect(details) { details.value = readReports { store.details() } }
+    val areas = remember(update.revision, language, retry) { mutableStateOf<Result<List<Area>>?>(null) }
+    LaunchedEffect(areas) { areas.value = readReports { store.areas(language) } }
+    val result = remember(nearby, areaCode, radius, window, language, update.revision, retry) {
+        mutableStateOf<Result<HistoryResult>?>(null)
+    }
+    LaunchedEffect(result) {
+        val position = nearby?.position
+        result.value = readReports { store.query(areaCode.takeIf { position == null }, position, radius, window, language) }
+    }
+
+    val activeName = rememberPlace(adminNames, nearby?.position)
+    val lastName = rememberPlace(adminNames, kept)
+    val active = nearby
+    val region = areas.value?.getOrNull()?.firstOrNull { it.code == areaCode }
+    val areaTitle = if (active == null) region?.title ?: stringResource(R.string.area_select) else placeLabel(activeName)
+
+    UpdatePanel(details.value?.getOrNull(), update, checkUpdates)
+    Panel {
+        SectionLabel(R.string.query_heading)
+        SecondaryText(stringResource(if (active == null) R.string.query_by_area else R.string.query_by_radius))
+        ActionButton(areaTitle, { areaMenu = true }, Modifier.fillMaxWidth(), enabled = !areas.value?.getOrNull().isNullOrEmpty())
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(ControlSpacing)) {
+            ActionButton(stringResource(R.string.current_position), {
+                if (locator.hasPermission()) locate() else {
+                    permissionPending = true
+                    problem = null
+                    permission.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                }
+            }, Modifier.weight(1f).fillMaxHeight(), enabled = !locating && !permissionPending)
+            val previous = kept
+            ActionButton(if (previous == null) stringResource(R.string.last_position)
+                else stringResource(R.string.location_last_named, placeLabel(lastName)), {
+                if (previous != null) {
+                    cancelLocation()
+                    problem = null
+                    nearby = NearbyQuery(previous, PositionOrigin.LAST_USED)
+                }
+            }, Modifier.weight(1f).fillMaxHeight(), enabled = previous != null)
+        }
+
+        if (active != null) {
+            PositionDetails(active, locale)
+            SectionLabel(R.string.radius)
+            val radii = listOf(3, 5, 10, 20)
+            Choices(radii.map { stringResource(R.string.km, it) }, radii.indexOf(radius), maxColumns = 4) { radius = radii[it] }
+        }
+
+        if (permissionPending) Notice(stringResource(R.string.location_permission_pending))
+        if (locating) {
+            Notice(stringResource(if (active == null) R.string.locating else R.string.location_search_keep))
+        } else if (problem != null) {
+            LocationFailure(requireNotNull(problem), hasNearby = active != null)
+        } else if (active != null && result.value?.isFailure != true) {
+            Notice(if (result.value == null) stringResource(R.string.location_received)
+                else stringResource(R.string.near_query_done, radius))
         }
     }
+
+    if (areaMenu) {
+        AreaPicker(areas.value?.getOrNull().orEmpty(), areaCode.takeIf { active == null }, { areaMenu = false }) { selected ->
+            cancelLocation()
+            problem = null
+            areaCode = selected
+            nearby = null
+            areaMenu = false
+        }
+    }
+
+    val periods = listOf(R.string.week, R.string.month, R.string.year, R.string.five_years, R.string.ten_years, R.string.all_time)
+    Panel {
+        SectionLabel(R.string.time_filter)
+        Choices(periods.map { stringResource(it) }, window.ordinal) { window = HistoryWindow.entries[it] }
+        ResultCount(result.value, locale)
+        if (result.value?.isFailure == true || areas.value?.isFailure == true || details.value?.isFailure == true) {
+            Notice(stringResource(R.string.data_read_failed), warning = true,
+                action = stringResource(R.string.retry) to { retry++ })
+        }
+    }
+    result.value?.getOrNull()?.let { ReportResults(it) }
+}
+
+private suspend fun <T> readReports(read: suspend () -> T): Result<T> = try {
+    Result.success(read())
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (failure: Exception) {
+    Result.failure(failure)
+}
+
+private data class PlaceLabel(val loading: Boolean, val name: String? = null)
+
+@Composable
+private fun rememberPlace(index: AdminNames, position: UserPosition?): PlaceLabel {
+    val place = remember(index, position) { mutableStateOf(PlaceLabel(loading = position != null)) }
+    LaunchedEffect(place) {
+        if (position != null) {
+            val result = readReports { withContext(Dispatchers.IO) { index.resolve(position) } }
+            place.value = PlaceLabel(loading = false, name = result.getOrNull())
+        }
+    }
+    return place.value
 }
 
 @Composable
-private fun DataUpdateControls(store: BearStore, versionLabel: String?, onUpdated: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    var updating by remember { mutableStateOf(false) }
-    var status by rememberSaveable { mutableStateOf<Int?>(null) }
-    var updatedVersion by rememberSaveable { mutableStateOf<String?>(null) }
+private fun placeLabel(place: PlaceLabel): String =
+    place.name ?: stringResource(if (place.loading) R.string.location_naming else R.string.location_name_unknown)
 
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilledTonalButton(
-            enabled = !updating,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            onClick = {
-                if (updating) return@FilledTonalButton
-                updating = true
-                status = null
-                scope.launch {
-                    try {
-                        val updated = store.update()
-                        updatedVersion = updated
-                        status = if (updated == null) R.string.data_current else R.string.data_updated
-                        if (updated != null) onUpdated()
-                    } catch (e: Exception) {
-                        if (e is CancellationException) throw e
-                        status = R.string.data_failed
-                    } finally {
-                        updating = false
-                    }
-                }
-            },
-        ) {
-            if (updating) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(16.dp),
-                    strokeWidth = 2.dp,
-                )
-                Spacer(Modifier.width(8.dp))
-            }
-            Text(stringResource(if (updating) R.string.checking_data else R.string.check_data))
-        }
-        status?.let { notice ->
-            val colors = MaterialTheme.colorScheme
-            val failed = notice == R.string.data_failed
-            Surface(
-                modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
-                shape = RoundedCornerShape(12.dp),
-                color = if (failed) colors.errorContainer else colors.surfaceVariant,
-                contentColor = if (failed) colors.onErrorContainer else colors.onSurfaceVariant,
-            ) {
-                Text(
-                    if (notice == R.string.data_updated) stringResource(notice, updatedVersion.orEmpty())
-                    else stringResource(notice),
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-        }
-        versionLabel?.let {
-            Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-        }
+@Composable
+private fun PositionDetails(nearby: NearbyQuery, locale: Locale) {
+    val time = remember(nearby.position.recordedAt, locale) {
+        DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, locale).format(Date(nearby.position.recordedAt))
     }
+    val stamp = when (nearby.origin) {
+        PositionOrigin.CURRENT -> R.string.location_time
+        PositionOrigin.SYSTEM_CACHE -> R.string.location_system_cache
+        PositionOrigin.LAST_USED -> R.string.location_old
+    }
+    SecondaryText(stringResource(stamp, time))
+    val error = nearby.position.error
+    SecondaryText(if (error == null) stringResource(R.string.location_accuracy_unknown)
+        else stringResource(R.string.location_accuracy, if (error < 1000f) stringResource(R.string.meters, ceil(error.toDouble()).toInt())
+            else stringResource(R.string.km, ceil(error / 1000.0).toInt())))
 }
 
-@android.annotation.SuppressLint("MissingPermission")
-private suspend fun askApproximatePosition(context: Context): UserPosition? {
-    if (context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) return null
-    val manager = context.getSystemService(LocationManager::class.java)
-    val provider = listOf("fused", LocationManager.NETWORK_PROVIDER).firstOrNull {
-        it in manager.allProviders && manager.isProviderEnabled(it)
-    } ?: return null
-    return withTimeoutOrNull(10_000) {
-        suspendCancellableCoroutine { continuation ->
-            val signal = CancellationSignal()
-            continuation.invokeOnCancellation { signal.cancel() }
-            LocationManagerCompat.getCurrentLocation(manager, provider, signal, context.mainExecutor) { location ->
-                if (continuation.isActive) {
-                    continuation.resume(location?.let {
-                        UserPosition(it.latitude, it.longitude, it.accuracy.takeIf { _ -> it.hasAccuracy() }, it.time)
-                    })
+@Composable
+private fun LocationFailure(problem: LocationProblem, hasNearby: Boolean) {
+    val context = LocalContext.current
+    val label = when (problem) {
+        LocationProblem.PERMISSION -> R.string.location_denied
+        LocationProblem.DISABLED -> R.string.location_disabled
+        LocationProblem.NO_PROVIDER -> R.string.location_no_provider
+        LocationProblem.UNAVAILABLE -> R.string.location_failed
+        LocationProblem.TIMEOUT -> R.string.location_timeout
+    }
+    val help = when (problem) {
+        LocationProblem.PERMISSION -> stringResource(R.string.app_permission_settings) to {
+            context.openSystemSettings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+            Unit
+        }
+        LocationProblem.DISABLED -> stringResource(R.string.location_settings) to {
+            context.openSystemSettings(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+            Unit
+        }
+        else -> null
+    }
+    val retained = stringResource(if (hasNearby) R.string.location_kept_nearby else R.string.location_kept_area)
+    Notice("${stringResource(label)} $retained", warning = true, action = help)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AreaPicker(areas: List<Area>, selected: String?, dismissed: () -> Unit, choose: (String) -> Unit) {
+    ModalBottomSheet(onDismissRequest = dismissed, containerColor = MaterialTheme.colorScheme.surface) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = PagePadding)) {
+            SectionLabel(R.string.area_select)
+            val ordered = remember(areas) {
+                val byParent = areas.groupBy(Area::parent)
+                areas.filter { it.code.length == 2 }.flatMap { region -> listOf(region) + byParent[region.code].orEmpty() }
+            }
+            LazyColumn(Modifier.padding(top = ControlSpacing).heightIn(max = 420.dp)) {
+                items(ordered, key = Area::code) { entry ->
+                    val level = if (entry.code.length == 2) 0.dp else 16.dp
+                    val label = if (entry.code == selected) stringResource(R.string.selected_label, entry.title) else entry.title
+                    TextAction(label, { choose(entry.code) }, Modifier.padding(start = level).fillMaxWidth())
                 }
             }
         }
     }
-}
-
-private fun keepPosition(context: Context, position: UserPosition) {
-    context.getSharedPreferences("last_position", Context.MODE_PRIVATE).edit()
-        .putLong("lat", position.latitude.toBits()).putLong("lon", position.longitude.toBits())
-        .putFloat("accuracy", position.error ?: -1f).putLong("when", position.recordedAt).apply()
-}
-
-private fun rememberedPosition(context: Context): UserPosition? {
-    val prefs = context.getSharedPreferences("last_position", Context.MODE_PRIVATE)
-    val time = prefs.getLong("when", 0L)
-    if (time <= 0L) return null
-    return UserPosition(
-        Double.fromBits(prefs.getLong("lat", 0L)), Double.fromBits(prefs.getLong("lon", 0L)),
-        prefs.getFloat("accuracy", -1f).takeIf { it >= 0f }, time,
-    )
 }

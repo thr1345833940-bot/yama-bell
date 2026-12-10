@@ -8,9 +8,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,13 +25,14 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun BellStage(tone: Tone, onPreview: () -> Unit) {
+internal fun BellStage(tone: Tone, modifier: Modifier = Modifier, onPreview: () -> Unit) {
     val tilt = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     var bounce by remember { mutableStateOf<Job?>(null) }
@@ -45,8 +44,9 @@ internal fun BellStage(tone: Tone, onPreview: () -> Unit) {
         Tone.BRASS -> listOf(Color(0xFF725129), Color(0xFFF0CD7D), Color(0xFF926437))
     }
     Box(
-        Modifier.fillMaxWidth().heightIn(min = 238.dp).clip(RoundedCornerShape(23.dp))
+        modifier.size(106.dp).clip(PanelShape)
             .background(Brush.radialGradient(listOf(Color(0xFF3B5745), Color(0xFF20382E), Color(0xFF182D25))))
+            .semantics { contentDescription = preview }
             .clickable(role = Role.Button, onClickLabel = preview) {
                 onPreview()
                 bounce?.cancel()
@@ -63,8 +63,8 @@ internal fun BellStage(tone: Tone, onPreview: () -> Unit) {
                 drawOval(Color(0x258BAC89), Offset(center.x - circle, size.height * .45f - circle * .67f),
                     Size(circle * 2, circle * 1.34f), style = Stroke(1.dp.toPx()))
             }
-            val unit = size.height / 242f
-            translate(center.x - 60f * unit, 12f * unit) {
+            val unit = minOf(size.height / 208f, size.width / 178f)
+            translate(center.x - 60f * unit, center.y - 100f * unit) {
                 scale(unit, unit, pivot = Offset.Zero) {
                     rotate(tilt.value, Offset(60f, 37f)) {
                         drawOval(
@@ -98,17 +98,11 @@ internal fun BellStage(tone: Tone, onPreview: () -> Unit) {
                 }
             }
         }
-        Column(Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp, vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(stringResource(tone.title), color = Color(0xFFFAE8C6), fontWeight = FontWeight.SemiBold,
-                style = MaterialTheme.typography.titleMedium)
-            Text(preview, color = Color(0xFFC7D4C5), style = MaterialTheme.typography.labelMedium)
-        }
     }
 }
 
 @Composable
-internal fun NavMark(page: Int) {
+internal fun NavMark(page: Page) {
     val tint = MaterialTheme.colorScheme.onSurface
     Canvas(Modifier.size(21.dp)) {
         val x = size.width / 24
@@ -116,7 +110,7 @@ internal fun NavMark(page: Int) {
         fun edge(a: Float, b: Float, c: Float, d: Float) =
             drawLine(tint, Offset(a * x, b * x), Offset(c * x, d * x), w, StrokeCap.Round)
         when (page) {
-            0 -> {
+            Page.BELL -> {
                 val shape = Path().apply {
                     moveTo(4 * x, 17 * x)
                     cubicTo(8 * x, 14 * x, 6 * x, 5 * x, 12 * x, 5 * x)
@@ -126,16 +120,11 @@ internal fun NavMark(page: Int) {
                 drawPath(shape, tint, style = Stroke(w))
                 drawCircle(tint, 1.4f * x, Offset(12 * x, 20 * x))
             }
-            1 -> {
-                edge(10f, 5f, 10f, 16f); edge(10f, 5f, 19f, 3f); edge(19f, 3f, 19f, 14f)
-                drawOval(tint, Offset(4 * x, 14 * x), Size(6 * x, 5 * x))
-                drawOval(tint, Offset(13 * x, 12 * x), Size(6 * x, 5 * x))
-            }
-            2 -> {
+            Page.REPORTS -> {
                 edge(2f, 19f, 10f, 6f); edge(10f, 6f, 18f, 19f); edge(14f, 12f, 17f, 8f)
                 edge(17f, 8f, 23f, 19f); edge(2f, 19f, 23f, 19f)
             }
-            else -> {
+            Page.SETTINGS -> {
                 edge(3f, 6f, 21f, 6f); edge(3f, 12f, 21f, 12f); edge(3f, 18f, 21f, 18f)
                 drawCircle(tint, 2.4f * x, Offset(9 * x, 6 * x))
                 drawCircle(tint, 2.4f * x, Offset(15 * x, 12 * x))

@@ -11,6 +11,7 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.service.quicksettings.TileService
 import androidx.annotation.StringRes
 import androidx.core.content.ContextCompat
@@ -52,8 +53,10 @@ data class BellState(
     val settings: BellSettings = BellSettings(),
     val route: SoundRoute = SoundRoute.DEVICE,
     val muted: Boolean = false,
+    val mediaVolume: Int = 0,
     @param:StringRes val error: Int? = null,
     val restingUntil: Long = 0,
+    val runningSince: Long = 0,
 )
 
 class YamaBellApp : Application() {
@@ -121,7 +124,15 @@ object Control {
             outputs.any { it.type in external } -> SoundRoute.EXTERNAL
             else -> SoundRoute.DEVICE
         }
-        mutable.value = state.copy(route = route, muted = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) == 0)
+        mutable.value = state.copy(route = route)
+        updateMediaVolume()
+    }
+
+    fun updateMediaVolume() {
+        val stream = AudioManager.STREAM_MUSIC
+        val level = if (audioManager.isStreamMute(stream)) 0 else audioManager.getStreamVolume(stream)
+        val maximum = audioManager.getStreamMaxVolume(stream).coerceAtLeast(1)
+        mutable.value = state.copy(muted = level == 0, mediaVolume = ((100 * level) / maximum).coerceIn(0, 100))
     }
 
     fun change(transform: (BellSettings) -> BellSettings) {
@@ -218,7 +229,8 @@ object Control {
     private fun setStatus(status: RunState, @StringRes error: Int? = null) {
         prefs.edit().putBoolean("active", status == RunState.RUNNING || status == RunState.INTERRUPTED)
             .putBoolean("paused", status == RunState.PAUSED).apply()
-        mutable.value = state.copy(status = status, error = error, restingUntil = 0)
+        mutable.value = state.copy(status = status, error = error, restingUntil = 0,
+            runningSince = if (status == RunState.RUNNING) SystemClock.elapsedRealtime() else 0)
         refresh()
     }
 
