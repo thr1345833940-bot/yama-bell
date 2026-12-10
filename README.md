@@ -2,8 +2,8 @@
 
 原生 Android 户外铃声工具，支持运动感应、定时及旋律模式。内置熊活动样本，可离线按地区或周边半径查询。
 
-**签名预览版 `0.1.0-beta03` · Android 10 及以上**
-[下载 APK](https://github.com/thr1345833940-bot/yama-bell/releases/download/v0.1.0-beta03/YamaBell-0.1.0-beta03.apk) · [发布记录](https://github.com/thr1345833940-bot/yama-bell/releases/tag/v0.1.0-beta03) · [产品页](https://thr1345833940-bot.github.io/yama-bell/) · [熊活动数据项目](https://github.com/thr1345833940-bot/japan-bear-data)
+**签名正式版 `0.1.0` · Android 10 及以上**
+[下载 APK](https://github.com/thr1345833940-bot/yama-bell/releases/download/v0.1.0/YamaBell-0.1.0.apk) · [发布记录](https://github.com/thr1345833940-bot/yama-bell/releases/tag/v0.1.0) · [产品页](https://thr1345833940-bot.github.io/yama-bell/) · [熊活动数据项目](https://github.com/thr1345833940-bot/japan-bear-data)
 
 - 点按主界面铃铛试听，点按音色名称可切换音色。运动模式按虚拟铃舌惯性和碰撞发声，定时模式支持固定、波动和随机间隔，旋律支持固定、随步伐和程序生成。
 - 桌面小部件可直接控制运行。放大后提供模式、音色、音量、灵敏度或间隔和五分钟休息。不同小部件可设置各自的音色列表。
