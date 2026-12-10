@@ -235,8 +235,10 @@ tap '山梨県.* \(last\)' up
 wait_for_text 'Last saved location · [^"]+' device-artifacts/location-last.xml
 tap '山梨県[^ ]*' up
 wait_for_text 'Choose area' device-artifacts/area-picker.xml
-tap 'Hokkaid.*'
+tap 'Niigata Prefecture'
 wait_for_text 'Search by administrative area' device-artifacts/location-manual.xml
+wait_for_text 'Niigata Prefecture' device-artifacts/location-manual.xml
+if grep -q 'text="Radius"' device-artifacts/location-manual.xml; then exit 1; fi
 
 adb shell wm size 640x1120
 adb shell wm density 320

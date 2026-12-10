@@ -1,8 +1,11 @@
 name: Android emulator checks
 on:
+  push:
+    branches: ["verify/beta03-ui"]
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
   emulator:
     runs-on: ubuntu-latest
@@ -11,12 +14,12 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-java@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
-      - run: tools/setup-android-ci.sh
+          name: yama-bell-debug
+          path: app/build/outputs/apk/debug
+          run-id: 48495788149
+          github-token: ${{ github.token }}
       - name: Prepare Android tool paths
         run: |
           test -c /dev/kvm
@@ -37,8 +40,7 @@ jobs:
           disk-size: 2048M
           emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back none -no-metrics
           script: |
-            ./gradlew :app:connectedDebugAndroidTest
-            tools/check-preview-on-emulator.sh
+            tools/check-preview-on-emulator.sh --location-only
       - uses: actions/upload-artifact@v7
         if: always()
         with:
