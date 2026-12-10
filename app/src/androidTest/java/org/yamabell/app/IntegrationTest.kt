@@ -53,10 +53,13 @@ class IntegrationTest {
             }
             val testAssets = instrumentation.context.assets
             val full = testAssets.list("bear-mobile")?.contains("manifest-mobile.json") == true
+            if (InstrumentationRegistry.getArguments().getString("requireFullBearPack") == "true") {
+                assertTrue("Full mobile data fixture is present", full)
+            }
             val assets = if (full) {
                 val manifest = JSONObject(testAssets.open("bear-mobile/manifest-mobile.json").bufferedReader().use { it.readText() })
                 val gzipName = manifest.getJSONObject("assets").getJSONObject("sqlite_gzip").getString("file")
-                manifest to testAssets.open("bear-mobile/$gzipName").use { it.readBytes() }
+                manifest to testAssets.open("bear-mobile/$gzipName.fixture").use { it.readBytes() }
             } else {
                 mobileFixture(context, sandbox)
             }
