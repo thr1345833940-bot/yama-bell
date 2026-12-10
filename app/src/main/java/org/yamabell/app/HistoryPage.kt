@@ -261,7 +261,7 @@ private fun LocationFailure(problem: LocationProblem, hasNearby: Boolean) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AreaPicker(areas: List<Area>, selected: String?, dismissed: () -> Unit, choose: (String) -> Unit) {
-    ModalBottomSheet(onDismissRequest = dismissed) {
+    ModalBottomSheet(onDismissRequest = dismissed, containerColor = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxWidth().padding(horizontal = PagePadding)) {
             SectionLabel(R.string.area_select)
             val ordered = remember(areas) {

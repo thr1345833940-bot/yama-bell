@@ -49,7 +49,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 tree = ET.parse("device-artifacts/window.xml")
-pattern = re.compile(sys.argv[1])
+pattern = re.compile(sys.argv[1], re.DOTALL)
 for node in tree.iter("node"):
     if any(pattern.fullmatch(node.get(key, "")) for key in ("text", "content-desc")) and node.get("enabled") == "true":
         lx, ly, rx, ry = map(int, re.findall(r"\d+", node.attrib["bounds"]))
@@ -79,14 +79,14 @@ restore_device() {
     adb shell settings delete system font_scale >/dev/null || true
     adb shell wm size reset >/dev/null || true
     adb shell wm density reset >/dev/null || true
-    adb shell cmd media_session volume --stream 3 --set 7 >/dev/null || true
+    adb shell cmd audio set-volume 3 7 >/dev/null || true
 }
 trap restore_device EXIT
 
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell pm clear "$app"
 adb shell pm grant "$app" android.permission.POST_NOTIFICATIONS
-adb shell cmd media_session volume --stream 3 --set 7
+adb shell cmd audio set-volume 3 7
 adb shell am start -W -n "$activity"
 wait_for_text 'Start motion mode' device-artifacts/bell-window.xml
 python3 - <<'PY'
@@ -113,18 +113,23 @@ wait_for_text 'Low cowbell' device-artifacts/tone-selected.xml
 
 tap 'Melody'
 wait_for_text 'Fixed phrase' device-artifacts/melody-window.xml
+tap 'Fixed phrase'
+wait_for_text 'Ring interval' device-artifacts/melody-fixed.xml
 tap 'Step by step'
-tap 'Sensitivity|Low'
+tap 'Low'
 screen bell-melody-motion
 tap 'Generated' up
 wait_for_text 'Ring interval' device-artifacts/melody-generated.xml
 screen bell-melody-scheduled
 tap 'Timer' up
 wait_for_text 'Start timer mode' device-artifacts/timer-window.xml
-adb shell cmd media_session volume --stream 3 --set 0
+adb shell cmd audio set-volume 3 0
+adb shell cmd audio adj-mute 3
+adb shell dumpsys audio > device-artifacts/audio-muted.txt
 wait_for_text 'System media volume is muted\. You may be unable to hear the bell\.' device-artifacts/media-muted.xml
 screen bell-muted
-adb shell cmd media_session volume --stream 3 --set 7
+adb shell cmd audio adj-unmute 3
+adb shell cmd audio set-volume 3 7
 tap 'Start timer mode'
 wait_for_text 'Stop bell' device-artifacts/timer-started.xml
 tap 'Bear reports'
@@ -211,7 +216,7 @@ tap '山梨県.* \(last\)' up
 wait_for_text 'Last saved location · [^"]+' device-artifacts/location-last.xml
 tap '山梨県[^ ]*' up
 wait_for_text 'Choose area' device-artifacts/area-picker.xml
-tap 'Hokkaido'
+tap 'Hokkaid.*'
 wait_for_text 'Search by administrative area' device-artifacts/location-manual.xml
 
 adb shell wm size 640x1120

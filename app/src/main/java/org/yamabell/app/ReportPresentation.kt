@@ -241,7 +241,7 @@ private fun OfficialLink(label: String, url: String) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DetailSheet(dismissed: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    ModalBottomSheet(onDismissRequest = dismissed) {
+    ModalBottomSheet(onDismissRequest = dismissed, containerColor = MaterialTheme.colorScheme.surface) {
         Column(
             Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState())
                 .padding(start = PagePadding, end = PagePadding, bottom = PagePadding),
