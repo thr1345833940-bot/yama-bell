@@ -1,7 +1,6 @@
 package org.yamabell.app
 
 import android.Manifest
-import android.content.Context
 import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -26,6 +25,7 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.ceil
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -73,7 +73,7 @@ internal fun HistoryPage(store: BearStore, updates: ReportUpdates, checkUpdates:
         if (locating) return
         locating = true
         problem = null
-        locationJob = scope.launch {
+        val requestJob = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 when (val request = locator.locate()) {
                     is LocationResult.Found -> {
@@ -91,9 +91,14 @@ internal fun HistoryPage(store: BearStore, updates: ReportUpdates, checkUpdates:
             } catch (_: Exception) {
                 problem = LocationProblem.UNAVAILABLE
             } finally {
-                locating = false
+                if (locationJob == coroutineContext[Job]) {
+                    locating = false
+                    locationJob = null
+                }
             }
         }
+        locationJob = requestJob
+        requestJob.start()
     }
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->

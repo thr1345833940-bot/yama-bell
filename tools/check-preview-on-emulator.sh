@@ -13,46 +13,121 @@ dump_window() {
 
 wait_for_text() {
     local pattern="$1" capture="$2"
-    local deadline=$((SECONDS + 45))
+    local deadline=$((SECONDS + 40))
     while ((SECONDS < deadline)); do
         if dump_window "$capture" && grep -Eq "text=\"($pattern)\"" "$capture"; then
             return
         fi
         sleep 1
     done
-    printf 'Expected report screen text was missing: %s\n' "$pattern" >&2
+    printf 'Expected visible text was missing: %s\n' "$pattern" >&2
     return 1
 }
 
+screen() {
+    adb exec-out screencap -p > "device-artifacts/$1.png"
+}
+
+scroll() {
+    local direction="$1" x y1 y2
+    read -r x y1 y2 < <(adb shell wm size | tail -1 | python3 -c '
+import re, sys
+width, height = map(int, re.findall(r"\d+", sys.stdin.read())[-2:])
+bottom, top = int(height * .74), int(height * .29)
+print(width // 2, *((bottom, top) if sys.argv[1] == "down" else (top, bottom)))
+' "$direction")
+    adb shell input swipe "$x" "$y1" "$x" "$y2" 350
+    sleep .3
+}
+
 tap() {
-    dump_window device-artifacts/window.xml
-    read -r x y < <(python3 - "$1" <<'PY'
+    local pattern="$1" direction="${2:-down}" xy
+    for attempt in 1 2 3 4 5 6; do
+        if dump_window device-artifacts/window.xml && xy=$(python3 - "$pattern" <<'PY'
 import re
 import sys
 import xml.etree.ElementTree as ET
 
-label = sys.argv[1]
-for node in ET.parse("device-artifacts/window.xml").iter("node"):
-    if node.attrib.get("text") == label:
+tree = ET.parse("device-artifacts/window.xml")
+pattern = re.compile(sys.argv[1])
+for node in tree.iter("node"):
+    if any(pattern.fullmatch(node.get(key, "")) for key in ("text", "content-desc")) and node.get("enabled") == "true":
         lx, ly, rx, ry = map(int, re.findall(r"\d+", node.attrib["bounds"]))
-        if lx < rx and ly < ry:
+        if lx < rx and ly + 4 < ry:
             print((lx + rx) // 2, (ly + ry) // 2)
             break
 else:
-    raise SystemExit(f"Control not found: {label}")
+    raise SystemExit(1)
 PY
-)
-    adb shell input tap "$x" "$y"
+); then
+            adb shell input tap ${xy}
+            return
+        fi
+        scroll "$direction"
+    done
+    printf 'Control not visible: %s\n' "$pattern" >&2
+    return 1
 }
 
+restore_device() {
+    adb shell cmd connectivity airplane-mode disable >/dev/null || true
+    adb shell cmd location set-location-enabled true >/dev/null || true
+    adb shell settings delete system font_scale >/dev/null || true
+    adb shell wm size reset >/dev/null || true
+    adb shell wm density reset >/dev/null || true
+    adb shell cmd media_session volume --stream 3 --set 7 >/dev/null || true
+}
+trap restore_device EXIT
+
 adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb shell pm clear "$app"
 adb shell pm grant "$app" android.permission.POST_NOTIFICATIONS
+adb shell cmd media_session volume --stream 3 --set 7
 adb shell am start -W -n "$activity"
-sleep 3
-adb exec-out screencap -p > device-artifacts/bell.png
-tap "Timer"
-tap "Start bell"
-sleep 2
+wait_for_text 'Start motion mode' device-artifacts/bell-window.xml
+python3 - <<'PY'
+import re
+import xml.etree.ElementTree as ET
+tree = ET.parse("device-artifacts/bell-window.xml")
+order = {}
+for node in tree.iter("node"):
+    text = node.get("text")
+    x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
+    if text in {"Bear reports", "YamaBell", "Settings"}:
+        if text not in order or order[text][1] < y1:
+            order[text] = (x1 + x2, y1)
+assert order["Bear reports"][0] < order["YamaBell"][0] < order["Settings"][0], order
+PY
+screen bell-motion
+tap 'Brass trail bell'
+wait_for_text 'Low cowbell' device-artifacts/tone-picker.xml
+screen tone-picker
+tap 'Preview'
+wait_for_text 'Low cowbell' device-artifacts/tone-preview.xml
+tap 'Low cowbell'
+wait_for_text 'Low cowbell' device-artifacts/tone-selected.xml
+
+tap 'Melody'
+wait_for_text 'Fixed phrase' device-artifacts/melody-window.xml
+tap 'Step by step'
+tap 'Sensitivity|Low'
+screen bell-melody-motion
+tap 'Generated' up
+wait_for_text 'Ring interval' device-artifacts/melody-generated.xml
+screen bell-melody-scheduled
+tap 'Timer' up
+wait_for_text 'Start timer mode' device-artifacts/timer-window.xml
+adb shell cmd media_session volume --stream 3 --set 0
+wait_for_text 'System media volume is muted\. You may be unable to hear the bell\.' device-artifacts/media-muted.xml
+screen bell-muted
+adb shell cmd media_session volume --stream 3 --set 7
+tap 'Start timer mode'
+wait_for_text 'Stop bell' device-artifacts/timer-started.xml
+tap 'Bear reports'
+wait_for_text 'Check for data update' device-artifacts/reports-window.xml
+adb shell dumpsys activity services "$app" > device-artifacts/service-after-nav.txt
+grep -q 'isForeground=true' device-artifacts/service-after-nav.txt
+tap 'YamaBell'
 adb shell input keyevent 223
 sleep 5
 adb shell dumpsys power > device-artifacts/power-during-lock.txt
@@ -62,39 +137,62 @@ grep -q 'YamaBell:ActivePlayback' device-artifacts/power-during-lock.txt
 adb shell input keyevent 224
 adb shell input keyevent 82
 adb shell am start -W -n "$activity"
-tap "Stop"
+tap 'Stop bell'
 sleep 2
 adb shell dumpsys activity services "$app" > device-artifacts/service-after-stop.txt
 if grep -q 'isForeground=true' device-artifacts/service-after-stop.txt; then exit 1; fi
-tap "Bear reports"
-wait_for_text 'Data v0\.1\.0 · Pack released 2026-11-30 17:57 JST' device-artifacts/reports-window.xml
-tap "7 days"
-wait_for_text '0 reports' device-artifacts/reports-week.xml
-tap "All reports"
-wait_for_text '9 reports' device-artifacts/reports-window.xml
-python3 - <<'PY'
-import re
-import xml.etree.ElementTree as ET
 
-controls = {}
-for node in ET.parse("device-artifacts/reports-window.xml").iter("node"):
-    left, top, right, bottom = map(int, re.findall(r"\d+", node.get("bounds")))
-    if left < right and top < bottom:
-        controls[node.get("text")] = (top, bottom)
+tap 'Bear reports'
+wait_for_text 'Data v0\.1\.0' device-artifacts/reports-window.xml
+wait_for_text 'Pack released 2026-11-30 17:57 JST' device-artifacts/reports-window.xml
+screen reports-overview
+tap '7 days'
+wait_for_text 'No reports in this pack match the search\.' device-artifacts/reports-week.xml
+tap 'All reports'
+wait_for_text '9' device-artifacts/reports-all.xml
+screen reports-count
+tap '.*Human injury.*'
+wait_for_text 'Report details' device-artifacts/report-detail.xml
+screen report-detail
+adb shell input keyevent 4
+tap 'Data sources and attribution'
+wait_for_text 'Data sources and attribution' device-artifacts/report-sources.xml
+screen report-sources
+adb shell input keyevent 4
 
-assert controls["Check for data update"][1] <= controls["Choose area · Yamanashi Prefecture"][0]
-assert controls["Find reports near me"][1] <= controls["All reports"][0]
-assert controls["All reports"][1] <= controls["9 reports"][0]
-PY
-adb exec-out screencap -p > device-artifacts/reports.png
-
-tap "Check for data update"
-wait_for_text 'Your data is up to date\.|Updated to data v[^"]+\.|Could not update\. You can still use the saved data\.' \
+tap 'Check for data update' up
+wait_for_text 'Your data is up to date\.|Updated to data v[^"]+\.|Could not update\. You can still use the saved data\.|Could not reach the update server\. Try again when connected\.' \
     device-artifacts/reports-update.xml
-adb exec-out screencap -p > device-artifacts/reports-update.png
-
+screen reports-update
 adb shell cmd connectivity airplane-mode enable
-trap 'adb shell cmd connectivity airplane-mode disable >/dev/null' EXIT
-tap "Check for data update"
-wait_for_text 'Could not update\. You can still use the saved data\.' device-artifacts/reports-offline.xml
-adb exec-out screencap -p > device-artifacts/reports-offline.png
+tap 'Check for data update'
+wait_for_text 'Could not update\. You can still use the saved data\.|Could not reach the update server\. Try again when connected\.' \
+    device-artifacts/reports-offline.xml
+screen reports-offline
+adb shell cmd connectivity airplane-mode disable
+
+adb shell pm revoke "$app" android.permission.ACCESS_COARSE_LOCATION
+tap 'Use current location'
+tap '(Don.t allow|Deny)'
+wait_for_text 'Location permission is required for nearby reports\. Showing the selected area\.' device-artifacts/location-denied.xml
+
+adb shell pm grant "$app" android.permission.ACCESS_COARSE_LOCATION
+adb shell cmd location set-location-enabled false
+tap 'Use current location' up
+wait_for_text 'System location is turned off\. Showing the selected area\.' device-artifacts/location-disabled.xml
+screen reports-location-disabled
+adb shell cmd location set-location-enabled true
+
+adb shell wm size 640x1120
+adb shell wm density 320
+adb shell settings put system font_scale 1.5
+tap 'Settings'
+tap '简体中文'
+wait_for_text '熊出没' device-artifacts/small-large-text-zh.xml
+screen settings-narrow-zh
+tap '山铃'
+screen bell-narrow-zh
+tap '设置'
+tap '日本語'
+wait_for_text 'クマ情報' device-artifacts/small-large-text-ja.xml
+screen settings-narrow-ja
