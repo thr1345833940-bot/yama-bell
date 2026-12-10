@@ -12,6 +12,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
+import java.util.zip.GZIPInputStream
 import javax.net.ssl.HttpsURLConnection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -33,7 +34,10 @@ internal data class HistoryResult(
     val coverage: String, val coverageNotes: List<String>, val meshCount: Int, val sources: List<BearSource>,
 )
 
-internal class BearStore(private val context: Context) {
+internal class BearStore(
+    private val context: Context,
+    private val openAsset: ((URI) -> InputStream?)? = null,
+) {
     private val dir = File(context.filesDir, "bear")
     private val pointer = AtomicFile(File(dir, "active.json"))
     private val bundled by lazy { parse(context.assets.open("bear/manifest.json").use { it.readBytes() }) }
@@ -94,14 +98,31 @@ internal class BearStore(private val context: Context) {
 
     suspend fun update(): String? = io {
         val current = active()
-        val newer = download(URI.create("$RELEASE_BASE/latest/download/manifest.json")) { parse(readManifest(it)) }
-        if (newer.sequence == current.sequence) {
-            require(newer.version == current.version && newer.sha256 == current.sha256) { "Release sequence reused" }
-            return@io null
+        val newer = try {
+            fetchManifest("manifest-mobile.json")
+        } catch (_: MissingAsset) {
+            fetchManifest("manifest.json")
         }
-        require(newer.sequence > current.sequence && newer.isNewerThan(current)) { "Older release" }
-        download(URI.create("$RELEASE_BASE/download/v${newer.version}/${newer.name}")) {
-            stage(newer, it)
+        if (newer.sequence == current.sequence) {
+            require(newer.version == current.version) { "Release sequence reused" }
+            if (newer.sqlite.sha256 == current.sqlite.sha256 || (current.gzip != null && newer.gzip == null)) return@io null
+            require(current.schema == 2 && current.gzip == null && newer.gzip != null) { "Release sequence reused" }
+        } else {
+            require(newer.sequence > current.sequence && newer.isNewerThan(current)) { "Older release" }
+        }
+        val asset = newer.gzip ?: newer.sqlite
+        download(URI.create("$RELEASE_BASE/download/v${newer.version}/${asset.name}")) { input ->
+            if (newer.gzip == null) {
+                stage(newer, input)
+            } else {
+                val compressed = File.createTempFile("incoming-", ".gz", dir)
+                try {
+                    writeVerified(asset, input, compressed)
+                    GZIPInputStream(compressed.inputStream(), 32768).use { stage(newer, it) }
+                } finally {
+                    compressed.delete()
+                }
+            }
         }
         val output = pointer.startWrite()
         try {
@@ -111,8 +132,14 @@ internal class BearStore(private val context: Context) {
             pointer.failWrite(output)
             throw e
         }
+        if (current.sqlite.sha256 != bundled.sqlite.sha256 && current.sqlite.sha256 != newer.sqlite.sha256) {
+            file(current).delete()
+        }
         newer.version
     }
+
+    private fun fetchManifest(name: String): Pack =
+        download(URI.create("$RELEASE_BASE/latest/download/$name")) { parse(readManifest(it)) }
 
     private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) {
         synchronized(LOCK) { dir.mkdirs(); block() }
@@ -120,12 +147,12 @@ internal class BearStore(private val context: Context) {
 
     private fun active(): Pack {
         val cached = runCatching { parse(pointer.readFully()) }.getOrNull()
-        if (cached != null && cached.sequence >= bundled.sequence && file(cached).length() == cached.size) {
+        if (cached != null && cached.sequence >= bundled.sequence && file(cached).length() == cached.sqlite.size) {
             if (runCatching { database(cached).close() }.isSuccess) return cached
         }
-        if (file(bundled).length() != bundled.size ||
+        if (file(bundled).length() != bundled.sqlite.size ||
             runCatching { database(bundled).close() }.isFailure) {
-            context.assets.open("bear/${bundled.name}").use { stage(bundled, it) }
+            context.assets.open("bear/${bundled.sqlite.name}").use { stage(bundled, it) }
         }
         return bundled
     }
@@ -133,22 +160,7 @@ internal class BearStore(private val context: Context) {
     private fun stage(pack: Pack, input: InputStream) {
         val temp = File.createTempFile("incoming-", ".sqlite", dir)
         try {
-            val hash = MessageDigest.getInstance("SHA-256")
-            var total = 0L
-            temp.outputStream().use { out ->
-                val buffer = ByteArray(32768)
-                while (true) {
-                    val length = input.read(buffer)
-                    if (length < 0) break
-                    total += length
-                    require(total <= pack.size) { "Oversized file" }
-                    hash.update(buffer, 0, length)
-                    out.write(buffer, 0, length)
-                }
-                out.fd.sync()
-            }
-            val sha256 = hash.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
-            require(total == pack.size && sha256 == pack.sha256) { "Incorrect checksum" }
+            writeVerified(pack.sqlite, input, temp)
             database(pack, temp).use { db ->
                 db.rawQuery("PRAGMA quick_check", null).use { cursor ->
                     require(cursor.moveToFirst() && cursor.getString(0) == "ok") { "Damaged SQLite" }
@@ -164,15 +176,35 @@ internal class BearStore(private val context: Context) {
         }
     }
 
+    private fun writeVerified(asset: Asset, input: InputStream, file: File) {
+        val hash = MessageDigest.getInstance("SHA-256")
+        var total = 0L
+        file.outputStream().use { out ->
+            val buffer = ByteArray(32768)
+            while (true) {
+                val length = input.read(buffer)
+                if (length < 0) break
+                total += length
+                require(total <= asset.size) { "Oversized file" }
+                hash.update(buffer, 0, length)
+                out.write(buffer, 0, length)
+            }
+            val checksum = hash.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+            require(total == asset.size && checksum == asset.sha256) { "Incorrect checksum" }
+            out.fd.sync()
+        }
+    }
+
     private fun database(pack: Pack, path: File = file(pack)): SQLiteDatabase {
         val db = SQLiteDatabase.openDatabase(path.path, null, SQLiteDatabase.OPEN_READONLY or SQLiteDatabase.NO_LOCALIZED_COLLATORS)
         try {
             db.rawQuery("PRAGMA application_id", null).use { require(it.moveToFirst() && it.getInt(0) == 0x4A424431) }
-            db.rawQuery("PRAGMA user_version", null).use { require(it.moveToFirst() && it.getInt(0) == 1) }
+            db.rawQuery("PRAGMA user_version", null).use { require(it.moveToFirst() && it.getInt(0) == pack.schema) }
             db.rawQuery("SELECT key, value FROM metadata", null).use { cursor ->
                 val metadata = buildMap { while (cursor.moveToNext()) put(cursor.getString(0), cursor.getString(1)) }
                 require(metadata["scope_id"] == "jp" && metadata["release_version"] == pack.version
-                    && metadata["release_sequence"] == pack.sequence.toString())
+                    && metadata["release_sequence"] == pack.sequence.toString() && metadata["schema_version"] == pack.schema.toString())
+                if (pack.gzip != null) require(metadata["distribution"] == "mobile_snapshot")
             }
             return db
         } catch (e: Exception) {
@@ -210,11 +242,11 @@ internal class BearStore(private val context: Context) {
                 if (results.size >= 30) continue
                 val record = JSONObject(cursor.getString(5))
                 val location = record.getJSONObject("location")
-                val original = record.getJSONObject("original")
+                val original = record.optJSONObject("original")
                 val event = cursor.getString(1)
                 results.add(Report(cursor.getString(0), record.getJSONObject("when").getString("value").substringBefore('T'),
-                    eventLabels[event] ?: event, location.textOrNull("name_normalized") ?: original.textOrNull("municipality").orEmpty(),
-                    original.textOrNull("description"), sourceLabels[cursor.getString(6)] ?: cursor.getString(7),
+                    eventLabels[event] ?: event, location.textOrNull("name_normalized") ?: original?.textOrNull("municipality").orEmpty(),
+                    original?.textOrNull("description"), sourceLabels[cursor.getString(6)] ?: cursor.getString(7),
                     cursor.getString(8), spatial))
             }
         }
@@ -261,7 +293,7 @@ internal class BearStore(private val context: Context) {
         }
     }
 
-    private fun file(pack: Pack) = File(dir, "${pack.sha256}.sqlite")
+    private fun file(pack: Pack) = File(dir, "${pack.sqlite.sha256}.sqlite")
 
     private fun readManifest(input: InputStream): ByteArray {
         val output = java.io.ByteArrayOutputStream()
@@ -277,22 +309,32 @@ internal class BearStore(private val context: Context) {
     private fun parse(bytes: ByteArray): Pack {
         require(bytes.size <= 1_048_576)
         val body = JSONObject(bytes.toString(Charsets.UTF_8))
-        require(body.getInt("manifest_version") == 1 && body.getInt("schema_version") == 1 &&
-            body.getString("scope_id") == "jp" && body.getString("distribution") == "snapshot")
-        val asset = body.getJSONObject("assets").getJSONObject("sqlite")
+        val schema = body.getInt("schema_version")
+        val distribution = body.getString("distribution")
+        val mobile = distribution == "mobile_snapshot"
+        require(body.getInt("manifest_version") == 1 && schema in 1..2 && body.getString("scope_id") == "jp")
+        require(distribution == "snapshot" || (mobile && schema == 2))
+        val assets = body.getJSONObject("assets")
         val release = body.getJSONObject("release")
         val version = release.getString("version")
         val sequence = release.getLong("sequence")
         val releasedAt = release.textOrNull("released_at")?.let { runCatching { Instant.parse(it) }.getOrNull() }
-        val name = asset.getString("file")
-        val size = asset.getLong("bytes")
-        val sha256 = asset.getString("sha256")
-        require(version.matches(Regex("(?:0|[1-9][0-9]{0,8})(?:\\.(?:0|[1-9][0-9]{0,8})){2}")) && sequence > 0 &&
-            name == "japan-bear-data-$version-jp.sqlite" && size in 1..104_857_600 && sha256.matches(Regex("[a-f0-9]{64}")))
-        return Pack(bytes, body, version, sequence, name, size, sha256, releasedAt)
+        require(version.matches(Regex("(?:0|[1-9][0-9]{0,8})(?:\\.(?:0|[1-9][0-9]{0,8})){2}")) && sequence > 0)
+        val filename = "japan-bear-data-$version-jp" + if (mobile) "-mobile.sqlite" else ".sqlite"
+        val sqlite = parseAsset(assets.getJSONObject("sqlite"), filename)
+        val gzip = if (mobile) parseAsset(assets.getJSONObject("sqlite_gzip"), "$filename.gz") else null
+        return Pack(bytes, body, schema, version, sequence, sqlite, gzip, releasedAt)
+    }
+
+    private fun parseAsset(body: JSONObject, filename: String): Asset {
+        val size = body.getLong("bytes")
+        val sha256 = body.getString("sha256")
+        require(body.getString("file") == filename && size in 1..104_857_600 && sha256.matches(Regex("[a-f0-9]{64}")))
+        return Asset(filename, size, sha256)
     }
 
     private fun <T> download(initial: URI, consume: (InputStream) -> T): T {
+        openAsset?.let { return (it(initial) ?: throw MissingAsset()).use(consume) }
         var url = initial
         repeat(5) {
             require(url.scheme == "https" && url.host in RELEASE_HOSTS && url.userInfo == null && url.port == -1)
@@ -305,6 +347,7 @@ internal class BearStore(private val context: Context) {
                 when (connection.responseCode) {
                     200 -> return connection.inputStream.use(consume)
                     301, 302, 303, 307, 308 -> url = url.resolve(requireNotNull(connection.getHeaderField("Location")))
+                    404 -> throw MissingAsset()
                     else -> error("Data download returned HTTP ${connection.responseCode}")
                 }
             } finally {
@@ -314,9 +357,13 @@ internal class BearStore(private val context: Context) {
         error("Too many redirects")
     }
 
+    private class MissingAsset : java.io.IOException("Data release asset not found")
+
+    private data class Asset(val name: String, val size: Long, val sha256: String)
+
     private data class Pack(
-        val bytes: ByteArray, val document: JSONObject, val version: String, val sequence: Long,
-        val name: String, val size: Long, val sha256: String, val releasedAt: Instant?,
+        val bytes: ByteArray, val document: JSONObject, val schema: Int, val version: String, val sequence: Long,
+        val sqlite: Asset, val gzip: Asset?, val releasedAt: Instant?,
     ) {
         fun isNewerThan(other: Pack): Boolean {
             val before = other.version.split('.').map(String::toInt)
