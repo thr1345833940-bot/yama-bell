@@ -88,6 +88,10 @@ adb shell pm clear "$app"
 adb shell pm grant "$app" android.permission.POST_NOTIFICATIONS
 adb shell cmd audio set-volume 3 7
 adb shell am start -W -n "$activity"
+if dump_window device-artifacts/startup.xml && grep -q 'text="Pixel Launcher isn.t responding"' device-artifacts/startup.xml; then
+    tap 'Close app'
+    adb shell am start -W -n "$activity"
+fi
 wait_for_text 'Start motion mode' device-artifacts/bell-window.xml
 python3 - <<'PY'
 import re
@@ -102,91 +106,106 @@ for node in tree.iter("node"):
             order[text] = (x1 + x2, y1)
 assert order["Bear reports"][0] < order["YamaBell"][0] < order["Settings"][0], order
 PY
-screen bell-motion
-tap 'Brass trail bell'
-wait_for_text 'Low cowbell' device-artifacts/tone-picker.xml
-screen tone-picker
-tap 'Preview'
-wait_for_text 'Low cowbell' device-artifacts/tone-preview.xml
-tap 'Low cowbell'
-wait_for_text 'Low cowbell' device-artifacts/tone-selected.xml
+if [[ "${1:-}" == "--location-only" ]]; then
+    tap 'Bear reports'
+    tap 'Data sources and attribution'
+    wait_for_text 'Data sources and attribution' device-artifacts/report-sources.xml
+    screen report-sources
+    adb shell input keyevent 4
+    tap 'Check for data update' up
+else
+    screen bell-motion
+    tap 'Brass trail bell'
+    wait_for_text 'Low cowbell' device-artifacts/tone-picker.xml
+    screen tone-picker
+    tap 'Preview'
+    wait_for_text 'Low cowbell' device-artifacts/tone-preview.xml
+    tap 'Low cowbell'
+    wait_for_text 'Low cowbell' device-artifacts/tone-selected.xml
 
-tap 'Melody'
-wait_for_text 'Fixed phrase' device-artifacts/melody-window.xml
-tap 'Fixed phrase'
-wait_for_text 'Ring interval' device-artifacts/melody-fixed.xml
-tap 'Step by step'
-tap 'Low'
-screen bell-melody-motion
-tap 'Generated' up
-wait_for_text 'Ring interval' device-artifacts/melody-generated.xml
-screen bell-melody-scheduled
-tap 'Timer' up
-wait_for_text 'Start timer mode' device-artifacts/timer-window.xml
-adb shell cmd audio set-volume 3 0
-adb shell cmd audio adj-mute 3
-adb shell dumpsys audio > device-artifacts/audio-muted.txt
-wait_for_text 'System media volume is muted\. You may be unable to hear the bell\.' device-artifacts/media-muted.xml
-screen bell-muted
-adb shell cmd audio adj-unmute 3
-adb shell cmd audio set-volume 3 7
-tap 'Start timer mode'
-wait_for_text 'Stop bell' device-artifacts/timer-started.xml
-tap 'Bear reports'
-wait_for_text 'Check for data update' device-artifacts/reports-window.xml
-adb shell dumpsys activity services "$app" > device-artifacts/service-after-nav.txt
-grep -q 'isForeground=true' device-artifacts/service-after-nav.txt
-tap 'YamaBell'
-adb shell input keyevent 223
-sleep 5
-adb shell dumpsys power > device-artifacts/power-during-lock.txt
-adb shell dumpsys activity services "$app" > device-artifacts/service-during-lock.txt
-grep -q 'isForeground=true' device-artifacts/service-during-lock.txt
-grep -q 'YamaBell:ActivePlayback' device-artifacts/power-during-lock.txt
-adb shell input keyevent 224
-adb shell input keyevent 82
-adb shell am start -W -n "$activity"
-tap 'Stop bell'
-sleep 2
-adb shell dumpsys activity services "$app" > device-artifacts/service-after-stop.txt
-if grep -q 'isForeground=true' device-artifacts/service-after-stop.txt; then exit 1; fi
+    tap 'Melody'
+    wait_for_text 'Fixed phrase' device-artifacts/melody-window.xml
+    tap 'Fixed phrase'
+    wait_for_text 'Ring interval' device-artifacts/melody-fixed.xml
+    tap 'Step by step'
+    tap 'Low'
+    screen bell-melody-motion
+    tap 'Generated' up
+    wait_for_text 'Ring interval' device-artifacts/melody-generated.xml
+    screen bell-melody-scheduled
+    tap 'Timer' up
+    wait_for_text 'Start timer mode' device-artifacts/timer-window.xml
+    adb shell cmd audio set-volume 3 0
+    adb shell cmd audio adj-mute 3
+    adb shell dumpsys audio > device-artifacts/audio-muted.txt
+    wait_for_text 'System media volume is muted\. You may be unable to hear the bell\.' device-artifacts/media-muted.xml
+    screen bell-muted
+    adb shell cmd audio adj-unmute 3
+    adb shell cmd audio set-volume 3 7
+    tap 'Start timer mode'
+    wait_for_text 'Stop bell' device-artifacts/timer-started.xml
+    tap 'Bear reports'
+    wait_for_text 'Check for data update' device-artifacts/reports-window.xml
+    adb shell dumpsys activity services "$app" > device-artifacts/service-after-nav.txt
+    grep -q 'isForeground=true' device-artifacts/service-after-nav.txt
+    tap 'YamaBell'
+    adb shell input keyevent 223
+    sleep 5
+    adb shell dumpsys power > device-artifacts/power-during-lock.txt
+    adb shell dumpsys activity services "$app" > device-artifacts/service-during-lock.txt
+    grep -q 'isForeground=true' device-artifacts/service-during-lock.txt
+    grep -q 'YamaBell:ActivePlayback' device-artifacts/power-during-lock.txt
+    adb shell input keyevent 224
+    adb shell input keyevent 82
+    adb shell am start -W -n "$activity"
+    tap 'Stop bell'
+    sleep 2
+    adb shell dumpsys activity services "$app" > device-artifacts/service-after-stop.txt
+    if grep -q 'isForeground=true' device-artifacts/service-after-stop.txt; then exit 1; fi
 
-tap 'Bear reports'
-wait_for_text 'Data v0\.1\.0' device-artifacts/reports-window.xml
-wait_for_text 'Pack released 2026-11-30 17:57 JST' device-artifacts/reports-window.xml
-screen reports-overview
-tap '7 days'
-wait_for_text 'No reports in this pack match the search\.' device-artifacts/reports-week.xml
-tap 'All reports'
-wait_for_text '9' device-artifacts/reports-all.xml
-screen reports-count
-tap '.*Human injury.*'
-wait_for_text 'Report details' device-artifacts/report-detail.xml
-screen report-detail
-adb shell input keyevent 4
-tap 'Data sources and attribution'
-wait_for_text 'Data sources and attribution' device-artifacts/report-sources.xml
-screen report-sources
-adb shell input keyevent 4
+    tap 'Bear reports'
+    wait_for_text 'Data v0\.1\.0' device-artifacts/reports-window.xml
+    wait_for_text 'Pack released 2026-11-30 17:57 JST' device-artifacts/reports-window.xml
+    screen reports-overview
+    tap '7 days'
+    wait_for_text 'No reports in this pack match the search\.' device-artifacts/reports-week.xml
+    tap 'All reports'
+    wait_for_text '9' device-artifacts/reports-all.xml
+    screen reports-count
+    tap '.*Human injury.*'
+    wait_for_text 'Report details' device-artifacts/report-detail.xml
+    screen report-detail
+    adb shell input keyevent 4
+    tap 'Data sources and attribution'
+    wait_for_text 'Data sources and attribution' device-artifacts/report-sources.xml
+    screen report-sources
+    adb shell input keyevent 4
 
-tap 'Check for data update' up
-wait_for_text 'Your data is up to date\.|Updated to data v[^"]+\.|Could not update\. You can still use the saved data\.|Could not reach the update server\. Try again when connected\.' \
-    device-artifacts/reports-update.xml
-screen reports-update
-adb shell cmd connectivity airplane-mode enable
-tap 'Check for data update'
-wait_for_text 'Could not update\. You can still use the saved data\.|Could not reach the update server\. Try again when connected\.' \
-    device-artifacts/reports-offline.xml
-screen reports-offline
-adb shell cmd connectivity airplane-mode disable
+    tap 'Check for data update' up
+    wait_for_text 'Your data is up to date\.|Updated to data v[^"]+\.|Could not update\. You can still use the saved data\.|Could not reach the update server\. Try again when connected\.' \
+        device-artifacts/reports-update.xml
+    screen reports-update
+    adb shell cmd connectivity airplane-mode enable
+    tap 'Check for data update'
+    wait_for_text 'Could not update\. You can still use the saved data\.|Could not reach the update server\. Try again when connected\.' \
+        device-artifacts/reports-offline.xml
+    screen reports-offline
+    adb shell cmd connectivity airplane-mode disable
+fi
 
 adb shell pm revoke "$app" android.permission.ACCESS_COARSE_LOCATION
-tap 'Use current location'
+adb shell am start -W -n "$activity"
+tap 'Bear reports'
+tap 'Use current location' up
 tap '(Don.t allow|Deny)'
 wait_for_text 'Location permission is required for nearby reports\. Showing the selected area\.' device-artifacts/location-denied.xml
 
 adb shell pm grant "$app" android.permission.ACCESS_COARSE_LOCATION
 adb shell cmd location set-location-enabled false
+sleep 1
+if dump_window device-artifacts/location-system-dialog.xml && grep -q 'text="No location access"' device-artifacts/location-system-dialog.xml; then
+    tap 'Close'
+fi
 tap 'Use current location' up
 wait_for_text 'System location is turned off\. Showing the selected area\.' device-artifacts/location-disabled.xml
 screen reports-location-disabled

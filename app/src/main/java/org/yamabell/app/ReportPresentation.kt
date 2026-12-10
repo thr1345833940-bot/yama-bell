@@ -203,27 +203,32 @@ private const val ADMIN_SOURCE = "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjT
 private const val GEO_DERIVATIVE = "https://geo.maderaojen.me/"
 private const val CC_BY_URL = "https://creativecommons.org/licenses/by/4.0/"
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SourceSheet(sources: List<BearSource>, dismissed: () -> Unit) {
     DetailSheet(dismissed) {
         SectionLabel(R.string.source_attribution)
         for (source in sources) {
             Column {
-                Text(source.title, style = MaterialTheme.typography.titleSmall)
+                Text(source.title, style = MaterialTheme.typography.labelLarge)
                 SourceText(source.organization)
                 source.attribution?.let { SourceText(it) }
-                OfficialLink(stringResource(R.string.source_original), source.url)
-                if (source.licenseUrl != null) OfficialLink(source.license ?: stringResource(R.string.source_license), source.licenseUrl)
-                else source.license?.let { SourceText(it) }
-                source.termsUrl?.takeIf { it != source.licenseUrl }?.let { OfficialLink(stringResource(R.string.source_terms), it) }
+                if (source.licenseUrl == null) source.license?.let { SourceText(it) }
+                FlowRow {
+                    OfficialLink(stringResource(R.string.source_original), source.url)
+                    source.licenseUrl?.let { OfficialLink(source.license ?: stringResource(R.string.source_license), it) }
+                    source.termsUrl?.takeIf { it != source.licenseUrl }?.let { OfficialLink(stringResource(R.string.source_terms), it) }
+                }
             }
             HorizontalDivider()
         }
-        Text(stringResource(R.string.admin_source_title), style = MaterialTheme.typography.titleSmall)
+        Text(stringResource(R.string.admin_source_title), style = MaterialTheme.typography.labelLarge)
         SourceText(stringResource(R.string.admin_source_attribution))
-        OfficialLink(stringResource(R.string.source_official_data), ADMIN_SOURCE)
-        OfficialLink(stringResource(R.string.source_processed_data), GEO_DERIVATIVE)
-        OfficialLink("CC BY 4.0", CC_BY_URL)
+        FlowRow {
+            OfficialLink(stringResource(R.string.source_official_data), ADMIN_SOURCE)
+            OfficialLink(stringResource(R.string.source_processed_data), GEO_DERIVATIVE)
+            OfficialLink("CC BY 4.0", CC_BY_URL)
+        }
     }
 }
 
