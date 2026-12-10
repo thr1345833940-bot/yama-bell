@@ -15,6 +15,9 @@ import java.util.Locale
 import java.util.zip.GZIPInputStream
 import javax.net.ssl.HttpsURLConnection
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.yamabell.core.DistanceMatch
@@ -25,14 +28,28 @@ internal enum class HistoryWindow { WEEK, MONTH, YEAR, FIVE, TEN, ALL }
 internal data class Area(val code: String, val parent: String?, val title: String)
 internal data class UserPosition(val latitude: Double, val longitude: Double, val error: Float?, val recordedAt: Long)
 internal data class Report(
-    val id: String, val date: String, val event: String, val place: String,
-    val description: String?, val source: String, val url: String, val spatial: DistanceMatch?,
+    val id: String, val date: String, val event: String, val eventCode: String, val injury: Boolean,
+    val place: String, val description: String?, val source: String, val organization: String,
+    val url: String, val sourceFile: String?, val spatial: DistanceMatch?, val summary: String?,
+    val originalPlace: String?, val originalDate: String?, val originalEvent: String?,
+    val timestamp: String?, val endDate: String?,
 )
-internal data class BearSource(val title: String, val attribution: String, val url: String, val license: String)
+internal data class BearSource(
+    val title: String, val organization: String, val attribution: String?, val url: String,
+    val license: String?, val licenseUrl: String?, val termsUrl: String?,
+)
+internal data class PackDetails(val version: String, val integratedAt: Instant?, val releasedAt: Instant?)
 internal data class HistoryResult(
-    val version: String, val releasedAt: Instant?, val through: String?, val count: Int, val reports: List<Report>,
-    val coverage: String, val coverageNotes: List<String>, val meshCount: Int, val sources: List<BearSource>,
+    val version: String, val releasedAt: Instant?, val coverageThrough: String?,
+    val count: Int, val reports: List<Report>, val coverage: String, val coverageNotes: List<String>,
+    val meshCount: Int, val sources: List<BearSource>, val alertsAvailable: Boolean,
 )
+
+internal sealed interface UpdateStep {
+    data class Available(val version: String) : UpdateStep
+    data class Downloading(val version: String, val bytes: Long, val total: Long) : UpdateStep
+    data class Verifying(val version: String) : UpdateStep
+}
 
 internal class BearStore(
     private val context: Context,
@@ -41,6 +58,10 @@ internal class BearStore(
     private val dir = File(context.filesDir, "bear")
     private val pointer = AtomicFile(File(dir, "active.json"))
     private val bundled by lazy { parse(context.assets.open("bear/manifest.json").use { it.readBytes() }) }
+
+    suspend fun details(): PackDetails = io {
+        active().let { PackDetails(it.version, it.integratedAt, it.releasedAt) }
+    }
 
     suspend fun areas(locale: String): List<Area> = io {
         database(active()).use { db ->
@@ -74,68 +95,93 @@ internal class BearStore(
             val sourceLabels = labels(db, "source", locale)
             val coverageLabels = labels(db, "coverage", locale)
             val reports = reports(db, area, position, radiusKm, start, end.toString(), eventLabels, sourceLabels)
-            val ranges = coverage(db, area, start, end.toString(), coverageLabels)
+            val region = area.takeIf { position == null }
+            val ranges = coverage(db, region, start, end.toString(), coverageLabels)
+            val coveredThrough = coverage(db, region, "0001-01-01", end.toString(), coverageLabels)
+                .filterNot { it.status == "gap" }.maxOfOrNull { it.endsOn }
             val sources = sources(db, sourceLabels)
-            val through = pack.document.getJSONObject("layers").getJSONObject("recent").textOrNull("covered_through")
             val coverage = when {
-                area == null -> "unknown"
-                ranges.isEmpty() -> "none"
+                region == null -> "unknown"
+                ranges.none { it.status != "gap" } -> "none"
                 else -> "partial"
             }
             HistoryResult(
                 version = pack.version,
                 releasedAt = pack.releasedAt,
-                through = through,
+                coverageThrough = coveredThrough,
                 count = reports.first,
                 reports = reports.second,
                 coverage = coverage,
-                coverageNotes = ranges.map { it.second }.distinct(),
+                coverageNotes = ranges.map { it.note }.distinct(),
                 meshCount = meshes(db, area, position),
                 sources = sources,
+                alertsAvailable = (pack.document.optJSONObject("counts")?.optInt("alerts") ?: 0) > 0,
             )
         }
     }
 
-    suspend fun update(): String? = io {
-        val current = active()
-        val newer = try {
-            fetchManifest("manifest-mobile.json")
-        } catch (_: MissingAsset) {
-            fetchManifest("manifest.json")
-        }
-        if (newer.sequence == current.sequence) {
-            require(newer.version == current.version) { "Release sequence reused" }
-            if (newer.sqlite.sha256 == current.sqlite.sha256 || (current.gzip != null && newer.gzip == null)) return@io null
-            require(current.schema == 2 && current.gzip == null && newer.gzip != null) { "Release sequence reused" }
-        } else {
-            require(newer.sequence > current.sequence && newer.isNewerThan(current)) { "Older release" }
-        }
-        val asset = newer.gzip ?: newer.sqlite
-        download(URI.create("$RELEASE_BASE/download/v${newer.version}/${asset.name}")) { input ->
-            if (newer.gzip == null) {
-                stage(newer, input)
+    suspend fun update(onProgress: (UpdateStep) -> Unit = {}): String? = UPDATE_LOCK.withLock {
+        val current = io { active() }
+        withContext(Dispatchers.IO) {
+            val newer = try {
+                fetchManifest("manifest-mobile.json")
+            } catch (_: MissingAsset) {
+                fetchManifest("manifest.json")
+            }
+            if (newer.sequence == current.sequence) {
+                require(newer.version == current.version) { "Release sequence reused" }
+                if (newer.sqlite.sha256 == current.sqlite.sha256 ||
+                    (current.gzip != null && newer.gzip == null)
+                ) return@withContext null
+                require(current.schema == 2 && current.gzip == null && newer.gzip != null) { "Release sequence reused" }
             } else {
-                val compressed = File.createTempFile("incoming-", ".gz", dir)
-                try {
-                    writeVerified(asset, input, compressed)
-                    GZIPInputStream(compressed.inputStream(), 32768).use { stage(newer, it) }
-                } finally {
-                    compressed.delete()
+                require(newer.sequence > current.sequence && newer.isNewerThan(current)) { "Older release" }
+            }
+            val asset = newer.gzip ?: newer.sqlite
+            coroutineContext.ensureActive()
+            onProgress(UpdateStep.Available(newer.version))
+            var lastPercent = -1L
+            fun progress(bytes: Long) {
+                coroutineContext.ensureActive()
+                val percent = bytes * 100 / asset.size
+                if (percent != lastPercent) {
+                    lastPercent = percent
+                    onProgress(UpdateStep.Downloading(newer.version, bytes, asset.size))
                 }
             }
+            val verifying = { onProgress(UpdateStep.Verifying(newer.version)) }
+            download(URI.create("$RELEASE_BASE/download/v${newer.version}/${asset.name}")) { input ->
+                progress(0)
+                if (newer.gzip == null) {
+                    stage(newer, input, ::progress, verifying)
+                } else {
+                    val compressed = File.createTempFile("incoming-", ".gz", dir)
+                    try {
+                        writeVerified(asset, input, compressed, ::progress, verifying)
+                        GZIPInputStream(compressed.inputStream(), 32768).use { unpacked ->
+                            stage(newer, unpacked, { coroutineContext.ensureActive() })
+                        }
+                    } finally {
+                        compressed.delete()
+                    }
+                }
+            }
+            coroutineContext.ensureActive()
+            synchronized(LOCK) {
+                val output = pointer.startWrite()
+                try {
+                    output.write(newer.bytes)
+                    pointer.finishWrite(output)
+                } catch (e: Exception) {
+                    pointer.failWrite(output)
+                    throw e
+                }
+                if (current.sqlite.sha256 != bundled.sqlite.sha256 && current.sqlite.sha256 != newer.sqlite.sha256) {
+                    file(current).delete()
+                }
+            }
+            newer.version
         }
-        val output = pointer.startWrite()
-        try {
-            output.write(newer.bytes)
-            pointer.finishWrite(output)
-        } catch (e: Exception) {
-            pointer.failWrite(output)
-            throw e
-        }
-        if (current.sqlite.sha256 != bundled.sqlite.sha256 && current.sqlite.sha256 != newer.sqlite.sha256) {
-            file(current).delete()
-        }
-        newer.version
     }
 
     private fun fetchManifest(name: String): Pack =
@@ -157,10 +203,10 @@ internal class BearStore(
         return bundled
     }
 
-    private fun stage(pack: Pack, input: InputStream) {
+    private fun stage(pack: Pack, input: InputStream, progress: (Long) -> Unit = {}, verifying: () -> Unit = {}) {
         val temp = File.createTempFile("incoming-", ".sqlite", dir)
         try {
-            writeVerified(pack.sqlite, input, temp)
+            writeVerified(pack.sqlite, input, temp, progress, verifying)
             database(pack, temp).use { db ->
                 db.rawQuery("PRAGMA quick_check", null).use { cursor ->
                     require(cursor.moveToFirst() && cursor.getString(0) == "ok") { "Damaged SQLite" }
@@ -176,7 +222,7 @@ internal class BearStore(
         }
     }
 
-    private fun writeVerified(asset: Asset, input: InputStream, file: File) {
+    private fun writeVerified(asset: Asset, input: InputStream, file: File, progress: (Long) -> Unit, verifying: () -> Unit) {
         val hash = MessageDigest.getInstance("SHA-256")
         var total = 0L
         file.outputStream().use { out ->
@@ -188,7 +234,9 @@ internal class BearStore(
                 require(total <= asset.size) { "Oversized file" }
                 hash.update(buffer, 0, length)
                 out.write(buffer, 0, length)
+                progress(total)
             }
+            verifying()
             val checksum = hash.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
             require(total == asset.size && checksum == asset.sha256) { "Incorrect checksum" }
             out.fd.sync()
@@ -227,7 +275,7 @@ internal class BearStore(
         val distances = FloatArray(1)
         var count = 0
         db.rawQuery(
-            """SELECT a.id,a.event_type,a.latitude,a.longitude,a.uncertainty_m,a.record_json,s.id,s.title_raw,s.url
+            """SELECT a.id,a.event_type,a.latitude,a.longitude,a.uncertainty_m,a.record_json,s.id,s.title_raw,s.url,s.organization_raw
                FROM activities a JOIN sources s ON s.id=a.source_id
                WHERE a.status='active' AND a.date_end >= ? AND a.date_start <= ? $condition
                ORDER BY a.date_start DESC, a.id""", args,
@@ -244,23 +292,39 @@ internal class BearStore(
                 val location = record.getJSONObject("location")
                 val original = record.optJSONObject("original")
                 val event = cursor.getString(1)
-                results.add(Report(cursor.getString(0), record.getJSONObject("when").getString("value").substringBefore('T'),
-                    eventLabels[event] ?: event, location.textOrNull("name_normalized") ?: original?.textOrNull("municipality").orEmpty(),
-                    original?.textOrNull("description"), sourceLabels[cursor.getString(6)] ?: cursor.getString(7),
-                    cursor.getString(8), spatial))
+                val whenRecorded = record.getJSONObject("when")
+                val timestamp = whenRecorded.getString("value")
+                results.add(Report(
+                    id = cursor.getString(0), date = timestamp.substringBefore('T'), event = eventLabels[event] ?: event,
+                    eventCode = event, injury = event == "human_injury" || record.textOrNull("human_injury") == "yes",
+                    place = location.textOrNull("name_normalized") ?: original?.textOrNull("municipality").orEmpty(),
+                    description = original?.textOrNull("description"), source = sourceLabels[cursor.getString(6)] ?: cursor.getString(7),
+                    organization = cursor.getString(9), url = cursor.getString(8), sourceFile = record.textOrNull("source_url"),
+                    spatial = spatial, summary = record.textOrNull("summary"),
+                    originalPlace = listOfNotNull(
+                        original?.textOrNull("municipality"), original?.textOrNull("place") ?: location.textOrNull("name_raw"),
+                    ).distinct().joinToString(" ").takeIf(String::isNotBlank),
+                    originalDate = listOfNotNull(original?.textOrNull("date"), original?.textOrNull("time"))
+                        .joinToString(" ").takeIf(String::isNotBlank),
+                    originalEvent = original?.textOrNull("event_type"),
+                    timestamp = timestamp.takeIf { 'T' in it }, endDate = whenRecorded.textOrNull("end"),
+                ))
             }
         }
         return count to results
     }
 
-    private fun coverage(db: SQLiteDatabase, area: String?, start: String, end: String, labels: Map<String, String>): List<Pair<String, String>> {
+    private data class CoverageRange(val status: String, val endsOn: String, val note: String)
+
+    private fun coverage(db: SQLiteDatabase, area: String?, start: String, end: String, labels: Map<String, String>): List<CoverageRange> {
         if (area == null) return emptyList()
-        return db.rawQuery("""SELECT id,status,note FROM coverage
+        return db.rawQuery("""SELECT id,status,ends_on,note FROM coverage
             WHERE layer IN ('recent','history') AND starts_on <= ? AND ends_on >= ?
             AND (region_code = ? OR region_code = ? OR (length(?) = 2 AND substr(region_code,1,2) = ?))
             ORDER BY starts_on, id""", arrayOf(end, start, area, area.take(2), area, area)).use { cursor ->
             buildList {
-                while (cursor.moveToNext()) add(cursor.getString(1) to (labels[cursor.getString(0)] ?: cursor.getString(2)))
+                while (cursor.moveToNext()) add(CoverageRange(cursor.getString(1), cursor.getString(2),
+                    labels[cursor.getString(0)] ?: cursor.getString(3)))
             }
         }
     }
@@ -275,12 +339,14 @@ internal class BearStore(
     }
 
     private fun sources(db: SQLiteDatabase, titles: Map<String, String>) = db.rawQuery(
-        "SELECT id,title_raw,attribution,url,license_url FROM sources WHERE reuse='allowed' ORDER BY id", null,
+        """SELECT id,title_raw,organization_raw,attribution,url,license_id,license_url,record_json
+           FROM sources WHERE reuse='allowed' ORDER BY id""", null,
     ).use { cursor ->
         buildList {
             while (cursor.moveToNext()) {
                 add(BearSource(titles[cursor.getString(0)] ?: cursor.getString(1), cursor.getString(2),
-                    cursor.getString(3), cursor.getString(4)))
+                    cursor.getString(3), cursor.getString(4), cursor.getString(5), cursor.getString(6),
+                    JSONObject(cursor.getString(7)).textOrNull("terms_url")))
             }
         }
     }
@@ -319,11 +385,12 @@ internal class BearStore(
         val version = release.getString("version")
         val sequence = release.getLong("sequence")
         val releasedAt = release.textOrNull("released_at")?.let { runCatching { Instant.parse(it) }.getOrNull() }
+        val integratedAt = release.textOrNull("integrated_at")?.let { runCatching { Instant.parse(it) }.getOrNull() }
         require(version.matches(Regex("(?:0|[1-9][0-9]{0,8})(?:\\.(?:0|[1-9][0-9]{0,8})){2}")) && sequence > 0)
         val filename = "japan-bear-data-$version-jp" + if (mobile) "-mobile.sqlite" else ".sqlite"
         val sqlite = parseAsset(assets.getJSONObject("sqlite"), filename)
         val gzip = if (mobile) parseAsset(assets.getJSONObject("sqlite_gzip"), "$filename.gz") else null
-        return Pack(bytes, body, schema, version, sequence, sqlite, gzip, releasedAt)
+        return Pack(bytes, body, schema, version, sequence, sqlite, gzip, releasedAt, integratedAt)
     }
 
     private fun parseAsset(body: JSONObject, filename: String): Asset {
@@ -363,7 +430,7 @@ internal class BearStore(
 
     private data class Pack(
         val bytes: ByteArray, val document: JSONObject, val schema: Int, val version: String, val sequence: Long,
-        val sqlite: Asset, val gzip: Asset?, val releasedAt: Instant?,
+        val sqlite: Asset, val gzip: Asset?, val releasedAt: Instant?, val integratedAt: Instant?,
     ) {
         fun isNewerThan(other: Pack): Boolean {
             val before = other.version.split('.').map(String::toInt)
@@ -375,6 +442,7 @@ internal class BearStore(
 
     private companion object {
         val LOCK = Any()
+        val UPDATE_LOCK = Mutex()
         const val RELEASE_BASE = "https://github.com/thr1345833940-bot/japan-bear-data/releases"
         val RELEASE_HOSTS = setOf("github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com")
     }
