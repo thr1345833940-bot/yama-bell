@@ -72,6 +72,10 @@ PY
 restore_device() {
     adb shell cmd connectivity airplane-mode disable >/dev/null || true
     adb shell cmd location set-location-enabled true >/dev/null || true
+    for provider in network fused; do
+        adb shell cmd location providers remove-test-provider "$provider" >/dev/null 2>&1 || true
+    done
+    adb shell appops set com.android.shell android:mock_location default >/dev/null 2>&1 || true
     adb shell settings delete system font_scale >/dev/null || true
     adb shell wm size reset >/dev/null || true
     adb shell wm density reset >/dev/null || true
@@ -182,6 +186,33 @@ tap 'Use current location' up
 wait_for_text 'System location is turned off\. Showing the selected area\.' device-artifacts/location-disabled.xml
 screen reports-location-disabled
 adb shell cmd location set-location-enabled true
+
+adb shell appops set com.android.shell android:mock_location allow
+for provider in network fused; do
+    adb shell cmd location providers add-test-provider "$provider"
+    adb shell cmd location providers set-test-provider-enabled "$provider" true
+done
+tap 'Use current location' up
+for attempt in 1 2 3 4; do
+    for provider in network fused; do
+        adb shell cmd location providers set-test-provider-location "$provider" --location 35.643,138.570 --accuracy 100
+    done
+    sleep .6
+done
+wait_for_text 'Searched within 5 km' device-artifacts/location-current.xml
+wait_for_text '山梨県[^"]*' device-artifacts/location-current.xml
+screen reports-location-current
+tap '3 km'
+wait_for_text 'Searched within 3 km' device-artifacts/location-radius.xml
+tap 'Settings'
+tap 'Bear reports'
+wait_for_text 'Searched within 3 km' device-artifacts/location-after-nav.xml
+tap '山梨県.* \(last\)' up
+wait_for_text 'Last saved location · [^"]+' device-artifacts/location-last.xml
+tap '山梨県[^ ]*' up
+wait_for_text 'Choose area' device-artifacts/area-picker.xml
+tap 'Hokkaido'
+wait_for_text 'Search by administrative area' device-artifacts/location-manual.xml
 
 adb shell wm size 640x1120
 adb shell wm density 320
