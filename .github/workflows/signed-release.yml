@@ -1,41 +1,27 @@
 name: Publish signed Android release
 on:
   push:
-    branches: ["release/beta03"]
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+-beta[0-9]+'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing annotated release tag, such as v0.1.0-beta01'
+        required: true
+        type: string
 permissions:
   contents: read
 env:
-  RELEASE_TAG: v0.1.0-beta03
-  EXPECTED_RELEASE_COMMIT: 760a718ca5f787b8ed0b73a799cb52668f0a6cbb
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 concurrency:
-  group: android-release-v0.1.0-beta03
+  group: android-release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 defaults:
   run:
     shell: bash
 jobs:
-  prepare:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          ref: ${{ env.EXPECTED_RELEASE_COMMIT }}
-      - name: Create annotated tag for the validated main commit
-        run: |
-          test "$(git rev-parse HEAD)" = "$EXPECTED_RELEASE_COMMIT"
-          version="${RELEASE_TAG#v}"
-          grep -Fxq "        versionName = \"$version\"" app/build.gradle.kts
-          grep -Fxq "        versionCode = 4" app/build.gradle.kts
-          notes="$RUNNER_TEMP/yamabell-beta03-notes.md"
-          awk -v heading="## $version" '/^## / { if (printing) exit; if ($0 == heading) printing = 1; next } printing' CHANGELOG.md > "$notes"
-          test -s "$notes"
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-            tag -a "$RELEASE_TAG" "$EXPECTED_RELEASE_COMMIT" -F "$notes"
-          git push origin "refs/tags/$RELEASE_TAG"
   build:
-    needs: prepare
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -129,68 +115,3 @@ jobs:
           fi
           gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
             --verify-tag --notes-file "$notes" "${flags[@]}" release/*.apk release/SHA256SUMS
-  upgrade:
-    needs: release
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          ref: refs/tags/${{ env.RELEASE_TAG }}
-          persist-credentials: false
-      - run: tools/setup-android-ci.sh
-      - name: Verify public APKs and locate Android tools
-        run: |
-          test -c /dev/kvm
-          if [[ ! -w /dev/kvm || ! -r /dev/kvm ]]; then
-            sudo chgrp "$(id -gn)" /dev/kvm
-            sudo chmod g+rw /dev/kvm
-          fi
-          sdkmanager="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | sort | tail -1)"
-          test -x "$sdkmanager"
-          dirname "$sdkmanager" >> "$GITHUB_PATH"
-          printf '%s/platform-tools\n' "$ANDROID_HOME" >> "$GITHUB_PATH"
-          for tag in v0.1.0-beta02 "$RELEASE_TAG"; do
-            mkdir -p "$tag"
-            version="${tag#v}"
-            base="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag"
-            for asset in "YamaBell-$version.apk" SHA256SUMS; do
-              curl --fail --silent --show-error --location --retry 3 "$base/$asset" -o "$tag/$asset"
-            done
-            (cd "$tag" && sha256sum --check SHA256SUMS)
-            verification="$("$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$tag/YamaBell-$version.apk")"
-            certificate="$(awk -F ': ' '/^Signer #[0-9]+ certificate SHA-256 digest: / { print $2 }' <<< "$verification")"
-            test "$certificate" = "$(<tools/release-certificate-sha256.txt)"
-          done
-      - uses: reactivecircus/android-emulator-runner@1dcd0090116d15e7c562f8db72807de5e036a4ed # v2.34.0
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          profile: pixel_5
-          disk-size: 2048M
-          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back none -no-metrics
-          script: |
-            adb install v0.1.0-beta02/YamaBell-0.1.0-beta02.apk
-            adb shell am start -W -n org.yamabell.app/.MainActivity
-            adb shell dumpsys package org.yamabell.app | grep 'versionName=0.1.0-beta02'
-            adb shell uiautomator dump /sdcard/yamabell-upgrade.xml
-            adb exec-out cat /sdcard/yamabell-upgrade.xml > old-ui.xml
-            point="$(python3 -c '
-            import re
-            import xml.etree.ElementTree as ET
-            timer = next(n for n in ET.parse("old-ui.xml").iter("node") if n.get("text") == "Timer")
-            x1, y1, x2, y2 = map(int, re.findall(r"\d+", timer.get("bounds")))
-            print((x1 + x2) // 2, (y1 + y2) // 2)
-            ')"
-            adb shell input tap $point
-            sleep 2
-            adb install -r v0.1.0-beta03/YamaBell-0.1.0-beta03.apk
-            adb shell am start -W -n org.yamabell.app/.MainActivity
-            adb shell dumpsys package org.yamabell.app | grep 'versionName=0.1.0-beta03'
-            adb shell dumpsys package org.yamabell.app | grep 'versionCode=4'
-            adb shell pidof org.yamabell.app
-            adb shell uiautomator dump /sdcard/yamabell-upgrade.xml
-            adb exec-out cat /sdcard/yamabell-upgrade.xml > new-ui.xml
-            grep -q 'text="Start timer mode"' new-ui.xml
-            echo 'Retained beta02 timer preference after signed upgrade'
