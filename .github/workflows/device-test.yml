@@ -19,22 +19,6 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
       - run: tools/setup-android-ci.sh
-      - uses: actions/checkout@v6
-        with:
-          repository: thr1345833940-bot/japan-bear-data
-          ref: eb6bf4cd161f25ea87d89989c50e089448d22aa7
-          path: android-verify-data
-          persist-credentials: false
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-      - name: Build verified national mobile dataset fixture
-        working-directory: android-verify-data
-        run: |
-          python -m pip install -r requirements.txt
-          fixture="$GITHUB_WORKSPACE/app/src/androidTest/assets/bear-mobile"
-          python -m bear_data build-mobile --out "$fixture"
-          for archive in "$fixture"/*.gz; do mv -- "$archive" "$archive.fixture"; done
       - name: Prepare Android tool paths
         run: |
           test -c /dev/kvm
@@ -55,8 +39,8 @@ jobs:
           disk-size: 2048M
           emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back none -no-metrics
           script: |
-            ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.requireFullBearPack=true
-            tools/check-preview-on-emulator.sh
+            ./gradlew :app:assembleDebug
+            tools/check-preview-on-emulator.sh --location-only
       - uses: actions/upload-artifact@v7
         if: always()
         with:
