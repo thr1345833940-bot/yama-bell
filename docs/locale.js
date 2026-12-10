@@ -7,7 +7,7 @@ const en = Object.fromEntries([
 const strings = {
   en,
   zh: {
-    platform: "Android 10+ · 签名预览版 0.1.0-beta01",
+    platform: "Android 10+ · 签名预览版 0.1.0-beta02",
     headline: "随步伐响起的山铃。",
     description: "走动时发声，也可定时响铃或播放旋律。在桌面直接控制铃声，离线查询已收录的熊活动报告。",
     download: "下载预览 APK",
@@ -27,7 +27,7 @@ const strings = {
     reportImage: "山铃熊出没报告页面",
   },
   ja: {
-    platform: "Android 10 以上 · 署名付きプレビュー 0.1.0-beta01",
+    platform: "Android 10 以上 · 署名付きプレビュー 0.1.0-beta02",
     headline: "歩調に合わせて鳴る山鈴。",
     description: "動きやタイマーに合わせて鳴らし、メロディーも楽しめます。ホーム画面で操作し、クマの出没報告をオフラインで閲覧できます。",
     download: "プレビュー APK を入手",
