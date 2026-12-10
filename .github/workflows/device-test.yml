@@ -1,7 +1,5 @@
 name: Android emulator checks
 on:
-  push:
-    branches: ["verify/beta03-ui"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -39,8 +37,8 @@ jobs:
           disk-size: 2048M
           emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back none -no-metrics
           script: |
-            ./gradlew :app:assembleDebug
-            tools/check-preview-on-emulator.sh --location-only
+            ./gradlew :app:connectedDebugAndroidTest
+            tools/check-preview-on-emulator.sh
       - uses: actions/upload-artifact@v7
         if: always()
         with:
