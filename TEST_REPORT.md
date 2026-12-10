@@ -1,5 +1,14 @@
 # 测试记录
 
+## 0.1.0 · 2026-12-11
+
+- `:core:check`、`:app:lintRelease` 和 `:app:assembleRelease` 通过。
+- 公开 APK 为 21.75 MiB，包名 `org.yamabell.app`，版本代码 5，Android 10 起可用。工作流验证 APK v3 签名与原证书一致。重新下载后通过 SHA-256 校验，并核对随包数据与 beta03 一致。
+- 在 Android 15 模拟器上安装公开签名的 beta03，选中定时模式，再覆盖安装正式版。正式版可打开，原定时模式保留。
+- 界面、数据更新和定位的验收范围见下方 beta03 记录。设备厂商的定位和省电模式行为需真机验证。
+
+[发布与覆盖安装](https://github.com/thr1345833940-bot/yama-bell/actions/runs/48670748876) · [SHA-256 校验文件](https://github.com/thr1345833940-bot/yama-bell/releases/download/v0.1.0/SHA256SUMS)
+
 ## 0.1.0-beta03 · 2026-12-10
 
 | 检验 | 结果 |
