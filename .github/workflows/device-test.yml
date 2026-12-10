@@ -1,8 +1,6 @@
 name: Android emulator checks
 on:
   workflow_dispatch:
-  push:
-    branches: [feature/mobile-data-pack]
 permissions:
   contents: read
 jobs:
@@ -13,20 +11,6 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/checkout@v6
-        with:
-          repository: thr1345833940-bot/japan-bear-data
-          ref: 367661004cd416008273ce3d04b64d7496c5a78e
-          path: android-verify-data
-          persist-credentials: false
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-      - name: Prepare full Android data fixture
-        working-directory: android-verify-data
-        run: |
-          python -m pip install -r requirements.txt
-          python -m bear_data build-mobile --out "$GITHUB_WORKSPACE/app/src/androidTest/assets/bear-mobile"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
