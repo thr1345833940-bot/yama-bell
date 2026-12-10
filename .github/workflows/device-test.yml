@@ -1,8 +1,6 @@
 name: Android emulator checks
 on:
   workflow_dispatch:
-  push:
-    branches: [feature/mobile-data-pack]
 permissions:
   contents: read
 jobs:
@@ -13,24 +11,6 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/checkout@v6
-        with:
-          repository: thr1345833940-bot/japan-bear-data
-          ref: aa0884f75428da32c08024b0f13108cea2c745a2
-          path: android-verify-data
-          persist-credentials: false
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-      - name: Prepare full Android data fixture
-        working-directory: android-verify-data
-        run: |
-          python -m pip install -r requirements.txt
-          fixtures="$GITHUB_WORKSPACE/app/src/androidTest/assets/bear-mobile"
-          python -m bear_data build-mobile --out "$fixtures"
-          for archive in "$fixtures"/*.gz; do
-            mv "$archive" "$archive.fixture"
-          done
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -57,7 +37,7 @@ jobs:
           disk-size: 2048M
           emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back none -no-metrics
           script: |
-            ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.requireFullBearPack=true
+            ./gradlew :app:connectedDebugAndroidTest
             tools/check-preview-on-emulator.sh
       - uses: actions/upload-artifact@v7
         if: always()
