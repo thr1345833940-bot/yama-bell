@@ -194,7 +194,11 @@ internal fun BellFooter(state: BellState, primary: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ToneSheet(selected: Tone, choose: (Tone) -> Unit, preview: (Tone) -> Unit, dismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(
+        onDismissRequest = dismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surface,
+    ) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
             .padding(start = PagePadding, end = PagePadding, bottom = PagePadding)) {
             SectionLabel(R.string.tone)
