@@ -1,27 +1,27 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent" android:layout_height="match_parent"
-    android:background="@drawable/widget_bg" android:orientation="vertical" android:padding="8dp">
+    android:background="@drawable/widget_bg" android:orientation="vertical" android:padding="6dp">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="horizontal" android:gravity="center_vertical">
+        android:orientation="horizontal" android:gravity="center_vertical" android:paddingBottom="3dp">
         <TextView android:id="@+id/name" android:layout_width="0dp" android:layout_height="wrap_content"
             android:layout_weight="1" android:text="@string/app_name" android:textSize="13sp"
-            android:textStyle="bold" android:textColor="#F7EBCF" android:singleLine="true"/>
+            android:textStyle="bold" android:textColor="#F7EBCF" android:singleLine="true" android:ellipsize="end"/>
         <TextView android:id="@+id/status" android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:text="@string/stopped" android:textSize="11sp" android:textColor="#D7E2D3" android:singleLine="true" />
     </LinearLayout>
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="horizontal">
+    <LinearLayout android:id="@+id/widget_actions" android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:orientation="horizontal">
         <TextView android:id="@+id/toggle" style="@style/WidgetControl" android:text="@string/start"
             android:background="@drawable/widget_primary" android:textColor="#243027"/>
         <TextView android:id="@+id/widget_stop" style="@style/WidgetControl" android:text="@string/stop"/>
     </LinearLayout>
-    <LinearLayout android:id="@+id/widget_controls" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="horizontal">
+    <LinearLayout android:id="@+id/widget_controls" android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:orientation="horizontal">
         <TextView android:id="@+id/widget_mode" style="@style/WidgetControl" android:text="@string/motion" />
         <TextView android:id="@+id/widget_tone" style="@style/WidgetControl" android:text="@string/brass" />
     </LinearLayout>
-    <LinearLayout android:id="@+id/widget_extra" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="horizontal" android:gravity="center_vertical" android:visibility="gone">
+    <LinearLayout android:id="@+id/widget_extra" android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:orientation="horizontal" android:gravity="center_vertical" android:visibility="gone">
         <TextView android:id="@+id/widget_quieter" style="@style/WidgetControl" android:text="@string/widget_less"
             android:contentDescription="@string/volume_down"/>
         <TextView android:id="@+id/widget_louder" style="@style/WidgetControl" android:text="@string/widget_more"

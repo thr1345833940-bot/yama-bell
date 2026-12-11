@@ -11,7 +11,22 @@ import android.os.Bundle
 import android.util.SizeF
 import android.view.View
 import android.widget.RemoteViews
+import androidx.core.os.BundleCompat
 import org.yamabell.core.RunState
+
+internal enum class WidgetSize(val width: Int, val height: Int) {
+    COMPACT(102, 86),
+    WIDE(132, 86),
+    STANDARD(176, 112),
+    EXPANDED(232, 172);
+
+    val minimum get() = SizeF(width.toFloat(), height.toFloat())
+
+    companion object {
+        fun fit(width: Float, height: Float) =
+            entries.lastOrNull { width >= it.width && height >= it.height } ?: COMPACT
+    }
+}
 
 class BellWidget : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -30,7 +45,7 @@ class BellWidget : AppWidgetProvider() {
     }
 
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) {
-        render(context, manager, id)
+        manager.updateAppWidget(id, views(context, id, options, Control.state))
     }
 
     override fun onDeleted(context: Context, ids: IntArray) {
@@ -46,24 +61,37 @@ class BellWidget : AppWidgetProvider() {
         }
 
         private fun render(context: Context, manager: AppWidgetManager, id: Int) {
-            val views = if (Build.VERSION.SDK_INT >= 31) {
-                RemoteViews(mapOf(
-                    SizeF(102f, 86f) to layout(context, id, 0),
-                    SizeF(196f, 128f) to layout(context, id, 1),
-                    SizeF(232f, 182f) to layout(context, id, 2),
-                ))
-            } else {
-                val size = manager.getAppWidgetOptions(id)
-                val w = size.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
-                val h = size.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
-                layout(context, id, if (w >= 232 && h >= 182) 2 else if (w >= 196 && h >= 128) 1 else 0)
-            }
-            manager.updateAppWidget(id, views)
+            manager.updateAppWidget(id, views(context, id, manager.getAppWidgetOptions(id), Control.state))
         }
 
-        private fun layout(context: Context, id: Int, size: Int): RemoteViews {
+        internal fun views(context: Context, id: Int, options: Bundle, state: BellState): RemoteViews {
+            fun layout(size: WidgetSize) = layout(context, id, size, state)
+            if (Build.VERSION.SDK_INT >= 31) {
+                val sizes = BundleCompat.getParcelableArrayList(options, AppWidgetManager.OPTION_APPWIDGET_SIZES, SizeF::class.java)
+                    .orEmpty().filter { it.width > 0f && it.height > 0f }
+                val tiers = sizes.map { WidgetSize.fit(it.width, it.height) }.distinct()
+                if (tiers.size == 1) return layout(tiers.single())
+                if (tiers.size > 1) return responsive(context, id, state)
+            }
+
+            val width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
+            val height = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
+            if (width <= 0 || height <= 0) {
+                return if (Build.VERSION.SDK_INT >= 31) responsive(context, id, state) else layout(WidgetSize.COMPACT)
+            }
+            val maxWidth = maxOf(width, options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH))
+            val maxHeight = maxOf(height, options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT))
+            val portrait = WidgetSize.fit(width.toFloat(), maxHeight.toFloat())
+            val landscape = WidgetSize.fit(maxWidth.toFloat(), height.toFloat())
+            return if (portrait == landscape) layout(portrait) else RemoteViews(layout(landscape), layout(portrait))
+        }
+
+        @androidx.annotation.RequiresApi(31)
+        private fun responsive(context: Context, id: Int, state: BellState) =
+            RemoteViews(WidgetSize.entries.associate { it.minimum to layout(context, id, it, state) })
+
+        private fun layout(context: Context, id: Int, size: WidgetSize, state: BellState): RemoteViews {
             val local = languageContext(context)
-            val state = Control.state
             val views = RemoteViews(context.packageName, R.layout.widget)
             val running = state.status == RunState.RUNNING
             val settings = state.settings
@@ -78,11 +106,12 @@ class BellWidget : AppWidgetProvider() {
                 if (settings.respondsToMovement) settings.sensitivity + 1 else settings.interval,
             ))
             views.setTextViewText(R.id.widget_rest, local.getString(R.string.rest_short))
-            views.setViewVisibility(R.id.widget_stop, if (size > 0) View.VISIBLE else View.GONE)
-            views.setViewVisibility(R.id.widget_controls, if (size > 0) View.VISIBLE else View.GONE)
-            views.setViewVisibility(R.id.widget_extra, if (size > 1) View.VISIBLE else View.GONE)
+            views.setViewVisibility(R.id.widget_stop, if (size != WidgetSize.COMPACT) View.VISIBLE else View.GONE)
+            views.setViewVisibility(R.id.widget_controls, if (size >= WidgetSize.STANDARD) View.VISIBLE else View.GONE)
+            views.setViewVisibility(R.id.widget_extra, if (size == WidgetSize.EXPANDED) View.VISIBLE else View.GONE)
             views.setViewVisibility(R.id.widget_rest, if (running && state.restingUntil == 0L) View.VISIBLE else View.GONE)
-            views.setViewVisibility(R.id.widget_rest_clock, if (state.restingUntil != 0L && size > 1) View.VISIBLE else View.GONE)
+            views.setViewVisibility(R.id.widget_rest_clock,
+                if (state.restingUntil != 0L && size == WidgetSize.EXPANDED) View.VISIBLE else View.GONE)
             if (state.restingUntil != 0L) {
                 views.setChronometer(R.id.widget_rest_clock, state.restingUntil, null, true)
                 views.setChronometerCountDown(R.id.widget_rest_clock, true)
